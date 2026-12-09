@@ -1710,9 +1710,10 @@ function getProv(){var p=ls("forma90_prov");return PROV[p]?p:"gemini";}
 function getKey(pr){return ls(PROV[pr||getProv()].kKey);}
 function getModel(pr){pr=pr||getProv();return ls(PROV[pr].kModel)||PROV[pr].model;}
 function blobToB64(b){return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){res(String(fr.result).split(",")[1]);};fr.onerror=rej;fr.readAsDataURL(b);});}
-async function post(url,headers,body){
-  try{var r=await fetch(url,{method:"POST",headers:headers,body:body});return {status:r.status,body:await r.text()};}
-  catch(e){return {status:0,body:""};}
+async function post(url,headers,body,ms){
+  var ctl=window.AbortController?new AbortController():null,tm=ctl?setTimeout(function(){ctl.abort();},ms||90000):0;
+  try{var r=await fetch(url,{method:"POST",headers:headers,body:body,signal:ctl?ctl.signal:undefined});var t=await r.text();clearTimeout(tm);return {status:r.status,body:t};}
+  catch(e){clearTimeout(tm);return {status:e&&e.name==="AbortError"?-1:0,body:""};}
 }
 async function askAI(prompt,images,maxTokens){
   var pr=getProv(),key=getKey(pr);if(!key)throw {code:"no_key"};
@@ -1720,11 +1721,20 @@ async function askAI(prompt,images,maxTokens){
   var r,j=null;
   if(pr==="gemini"){
     var parts=imgs.map(function(x){return {inline_data:{mime_type:x.mime,data:x.data}};});parts.push({text:prompt});
-    r=await post("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(getModel(pr))+":generateContent",
-      {"content-type":"application/json","x-goog-api-key":key},
-      JSON.stringify({contents:[{role:"user",parts:parts}],generationConfig:{maxOutputTokens:Math.max(maxTokens||0,4096),temperature:0.2}}));
-    try{j=JSON.parse(r.body);}catch(e){}
-    var em=(j&&j.error&&j.error.message)||"";
+    var url="https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(getModel(pr))+":generateContent";
+    var hdr={"content-type":"application/json","x-goog-api-key":key};
+    var json=!!(images&&images.length);
+    var gc=function(think){var g={maxOutputTokens:8192,temperature:0.2};if(json)g.responseMimeType="application/json";
+      if(think==="budget")g.thinkingConfig={thinkingBudget:0};if(think==="level")g.thinkingConfig={thinkingLevel:"low"};return g;};
+    var tries=["budget","level",null],em="";
+    for(var t=0;t<tries.length;t++){
+      r=await post(url,hdr,JSON.stringify({contents:[{role:"user",parts:parts}],generationConfig:gc(tries[t])}),75000);
+      j=null;try{j=JSON.parse(r.body);}catch(e){}
+      em=(j&&j.error&&j.error.message)||"";
+      if(r.status===400&&/thinking/i.test(em))continue;   // model ne podržava ovo podešavanje, probaj sljedeće
+      break;
+    }
+    if(r.status===-1)throw {code:"timeout"};
     if(r.status===0)throw {code:"network"};
     if(/api key|API_KEY/i.test(em)||r.status===401)throw {code:"bad_key"};
     if(r.status===403)throw {code:"no_access"};
@@ -1733,8 +1743,10 @@ async function askAI(prompt,images,maxTokens){
     if(r.status>=500)throw {code:"busy"};
     if(r.status!==200||!j)throw {code:"other",message:em||("HTTP "+r.status)};
     var c=j.candidates&&j.candidates[0];
-    if(!c||!c.content||!c.content.parts)throw {code:j.promptFeedback&&j.promptFeedback.blockReason?"refused":"invalid_json"};
-    return c.content.parts.filter(function(x){return x.text&&!x.thought;}).map(function(x){return x.text;}).join("");
+    if(!c)throw {code:j.promptFeedback&&j.promptFeedback.blockReason?"refused":"other",message:"prazan odgovor"};
+    var txt=(c.content&&c.content.parts||[]).filter(function(x){return x.text&&!x.thought;}).map(function(x){return x.text;}).join("");
+    if(!txt&&c.finishReason)throw {code:c.finishReason==="SAFETY"?"refused":"cut",message:c.finishReason};
+    return txt;
   }
   var content=imgs.map(function(x){return {type:"image",source:{type:"base64",media_type:x.mime,data:x.data}};});content.push({type:"text",text:prompt});
   r=await post("https://api.anthropic.com/v1/messages",
@@ -1764,20 +1776,22 @@ function aiErr(e){
     bad_model:"Model nije dostupan. U podešavanjima vrati model na "+PROV[getProv()].model+".",
     busy:"Servis je trenutno zauzet. Pokušaj ponovo za minut.",network:"Nema interneta ili veza nije uspjela.",
     no_credit:"Na Claude API nalogu nema kredita.",refused:"Servis nije htio da obradi ovu sliku. Probaj drugu.",
-    invalid_json:"Procjena nije uspjela. Pokušaj ponovo ili dodaj napomenu."};
-  return M[c]||("Greška: "+((e&&e.message)||"nepoznata")+".");
+    invalid_json:"Odgovor nije bio potpun. Pokušaj ponovo.",
+    cut:"Odgovor je prekinut. Pokušaj ponovo ili sa jednom fotografijom.",
+    timeout:"Servis predugo odgovara (preko 75 s). Provjeri internet i pokušaj ponovo."};
+  return (M[c]||("Greška: "+((e&&e.message)||"nepoznata")+"."))+(c&&c!=="no_key"?" (kod: "+c+(e&&e.message&&M[c]?", "+e.message:"")+")":"");
 }
 function aiState(){var el=document.getElementById("aiOff"),has=!!getKey();el.hidden=has;el.textContent=has?"":"Za ovo upiši besplatan API ključ: Napredak → AI procjena fotografija.";}
 
 var photos=[],photoRes=null;
 async function toJpeg(f){
-  try{var bmp=await createImageBitmap(f,{imageOrientation:"from-image"});var sc=Math.min(1,1568/Math.max(bmp.width,bmp.height));
+  try{var bmp=await createImageBitmap(f,{imageOrientation:"from-image"});var sc=Math.min(1,1024/Math.max(bmp.width,bmp.height));
     var cv=document.createElement("canvas");cv.width=Math.round(bmp.width*sc);cv.height=Math.round(bmp.height*sc);
     cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
     return await new Promise(function(r){cv.toBlob(function(b){r(b||f);},"image/jpeg",0.85);});}
   catch(e){
     try{var url=URL.createObjectURL(f),im=new Image();await new Promise(function(r,j){im.onload=r;im.onerror=j;im.src=url;});
-      var sc2=Math.min(1,1568/Math.max(im.width,im.height)),c2=document.createElement("canvas");c2.width=Math.round(im.width*sc2);c2.height=Math.round(im.height*sc2);
+      var sc2=Math.min(1,1024/Math.max(im.width,im.height)),c2=document.createElement("canvas");c2.width=Math.round(im.width*sc2);c2.height=Math.round(im.height*sc2);
       c2.getContext("2d").drawImage(im,0,0,c2.width,c2.height);URL.revokeObjectURL(url);
       return await new Promise(function(r){c2.toBlob(function(b){r(b||f);},"image/jpeg",0.85);});}catch(e2){return f;}}
 }
