@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="sr-Latn-ME"><head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Forma 90</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -12,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Forma 90">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}.stepAuto{margin-top:12px;display:flex;flex-direction:column;gap:10px}.stepAuto p{margin:0}.walkLive{display:flex;align-items:baseline;gap:8px}.walkLive b{font-family:var(--display);font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}#walkBtn{width:100%}#walkBtn.on{background:var(--accent,#16b3a3);color:#fff}
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}.stepAuto{margin-top:12px;display:flex;flex-direction:column;gap:10px}.stepAuto p{margin:0}.walkLive{display:flex;align-items:baseline;gap:8px}.walkLive b{font-family:var(--display);font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}#walkBtn{width:100%}.walkCal{display:flex;flex-direction:column;gap:8px}#walkBtn.on{background:var(--accent,#16b3a3);color:#fff}
 .repPeriod{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.repPeriod button{min-height:40px}.repPeriod button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}.repStats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}.repStats .stat b{font-size:15px;white-space:normal;overflow:visible;line-height:1.2}.repChart{width:100%;height:auto;display:block}#repCard h3{font-size:15px;margin:16px 0 4px}.repDay{border-top:1px solid var(--line);padding:8px 0}.repDay summary{cursor:pointer;display:flex;flex-direction:column;gap:2px;list-style:none}.repDay summary::-webkit-details-marker{display:none}.repFoods{margin:6px 0 0;padding-left:18px;font-size:14px}.repTr li{color:var(--accent)}#repBody{margin-bottom:12px}
 </style>
 </head><body>
@@ -333,6 +334,10 @@ button.edit .pen{color:var(--muted);font-size:12px;margin-left:4px}
         <p class="sub" id="stepInfo" role="status"></p>
         <div id="walkLive" class="walkLive" hidden aria-live="polite"></div>
         <button id="walkBtn" type="button" hidden>Režim šetnje</button>
+        <div id="walkCal" class="walkCal" hidden>
+          <p class="sub" style="margin:0">Ako si usput brojao korake, upiši stvarni broj. Brojač će se prilagoditi tvom hodu.</p>
+          <div class="grid2"><input id="walkCalIn" type="number" inputmode="numeric" placeholder="stvarno koraka" aria-label="Stvarni broj koraka"><button id="walkCalBtn" type="button">Ispravi</button></div>
+        </div>
       </div>
     </div>
 
@@ -1354,47 +1359,76 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
   }
 
   // --- 2) Web / iPhone: brojač iz akcelerometra dok je aplikacija otvorena ---
+  // Algoritam: |a| -> uklanjanje gravitacije -> pojasni filter (~0,3–3 Hz) -> autokorelacija na prozoru od 4 s.
+  // Korak se broji samo kad signal ima stabilan ritam hoda (i ritam dvokoraka), pa trešenje telefona ne ulazi u zbir.
   if(typeof DeviceMotionEvent==="undefined"){card.hidden=true;return;}
-  info.innerHTML='Uključi <b>Režim šetnje</b>, ostavi telefon u džepu ili ruci, ekran ostaje upaljen.';
-  var on=false,count=0,unsaved=0,wake=null,g=9.81,sm=0,above=false,peakV=0,lastPeak=0,streak=0,pend=0,avgPk=1.5,saveT=null;
-  function show(){live.hidden=!on;live.innerHTML='<b>'+count+'</b><span class="sub">koraka u ovoj šetnji</span>';btn.textContent=on?"Završi šetnju":"Režim šetnje";btn.classList.toggle("on",on);}
+  info.innerHTML='Uključi <b>Režim šetnje</b>, telefon drži u džepu ili ruci, ekran ostaje upaljen.';
+  var calWrap=document.getElementById("walkCal"),calIn=document.getElementById("walkCalIn");
+  var factor=+(lsGet("forma90_stepf")||1); if(!(factor>=0.5&&factor<=1.6))factor=1;
+  var on=false,count=0,raw=0,unsaved=0,wake=null,saveT=null;
+  var g=null,f1=0,f2=0,hp=0,lastT=0,buf=[],nextEval=0,frac=0,okRun=0,pendSteps=0;
+  var O={win:4000,hop:1000,minLag:280,maxStep:1100,maxLag:2300,rMin:0.15,rel:0.2,std:0.12,confirm:3,r2:0.6,half:-0.2};
+  function resetAlg(){g=null;f1=f2=hp=0;buf=[];frac=0;okRun=0;pendSteps=0;}
+  function show(){live.hidden=!on&&!count;live.innerHTML='<b>'+count+'</b><span class="sub">'+(on?'koraka u ovoj šetnji':'koraka dodato iz zadnje šetnje')+'</span>';btn.textContent=on?"Završi šetnju":"Režim šetnje";btn.classList.toggle("on",on);}
   function flush(){if(unsaved>0){addSteps(unsaved);unsaved=0;}}
-  function step(n){count+=n;unsaved+=n;if(unsaved>=20)flush();show();}
+  function addRaw(n){raw+=n;var c=Math.round(raw*factor),d=c-count;if(d>0){count=c;unsaved+=d;if(unsaved>=20)flush();show();}}
+  function evaluate(now){
+    var t0=now-O.win;while(buf.length&&buf[0][0]<t0)buf.shift();
+    if(buf.length<20||buf[buf.length-1][0]-buf[0][0]<O.win*0.75){okRun=0;pendSteps=0;return;}
+    var N=Math.floor(O.win/20),x=new Float64Array(N),j=0,i,L;
+    for(i=0;i<N;i++){var t=t0+i*20;while(j<buf.length-2&&buf[j+1][0]<t)j++;var A=buf[j],B=buf[j+1]||A;var u=B[0]>A[0]?Math.min(1,Math.max(0,(t-A[0])/(B[0]-A[0]))):0;x[i]=A[1]+(B[1]-A[1])*u;}
+    var mean=0;for(i=0;i<N;i++)mean+=x[i];mean/=N;var r0=0;for(i=0;i<N;i++){x[i]-=mean;r0+=x[i]*x[i];}
+    if(Math.sqrt(r0/N)<O.std||!r0){okRun=0;pendSteps=0;return;}
+    var L1=Math.round(O.minLag/20),L2=Math.round(O.maxLag/20),Ls=Math.round(O.maxStep/20),r=new Float64Array(L2+2);
+    for(L=L1-1;L<=L2+1;L++){var s=0;for(i=0;i+L<N;i++)s+=x[i]*x[i+L];r[L]=s/r0*N/(N-L);}
+    var rmax=0;for(L=L1;L<=L2;L++)if(r[L]>rmax)rmax=r[L];
+    var lag=0;
+    for(L=L1;L<=Ls;L++){if(r[L]>=r[L-1]&&r[L]>=r[L+1]&&r[L]>=O.rMin&&r[L]>=rmax*O.rel){var L2x=2*L,ok2=true;if(L2x+1<=L2)ok2=Math.max(r[L2x-1],r[L2x],r[L2x+1])>=O.r2;if(ok2){lag=L;break;}}}
+    if(!lag){for(L=Ls+1;L<=L2;L++){if(r[L]>=r[L-1]&&r[L]>=r[L+1]&&r[L]>=O.r2&&r[L]>=rmax*0.9){lag=L;break;}}}
+    if(lag&&lag>=2*L1){var h=Math.round(lag/2),best=-1;for(L=Math.max(L1,h-2);L<=h+2;L++)if(r[L]>=r[L-1]&&r[L]>=r[L+1]&&(best<0||r[L]>r[best]))best=L;if(best>0&&r[best]>O.half)lag=best;}
+    if(!lag||lag>Ls){okRun=0;pendSteps=0;return;}
+    var den=r[lag-1]-2*r[lag]+r[lag+1],off=den<0?Math.max(-0.5,Math.min(0.5,0.5*(r[lag-1]-r[lag+1])/den)):0;
+    var per=(lag+off)*20,steps=O.hop/per;
+    okRun++;
+    if(okRun<O.confirm){pendSteps+=steps;return;}
+    if(okRun===O.confirm){frac+=pendSteps+steps+1500/per;pendSteps=0;}else frac+=steps;
+    var whole=Math.floor(frac);frac-=whole;if(whole>0)addRaw(whole);
+  }
   function onMotion(e){
     var a=e.accelerationIncludingGravity;if(!a||a.x==null)return;
-    var m=Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z), now=e.timeStamp||performance.now();
-    g=g*0.97+m*0.03;                 // spora komponenta = gravitacija
-    sm=sm*0.55+(m-g)*0.45;           // izglađen dinamički signal
-    var th=Math.max(0.9,avgPk*0.45); // dinamički prag
-    if(!above&&sm>th){above=true;peakV=sm;}
-    else if(above){
-      if(sm>peakV)peakV=sm;
-      if(sm<th*0.3){above=false;
-        var dt=now-lastPeak;
-        if(peakV<25){avgPk=avgPk*0.85+peakV*0.15;
-          if(dt>=260&&dt<=2000){streak++; if(streak<4)pend++; else if(streak===4){step(pend+1);pend=0;} else step(1);}
-          else{streak=1;pend=1;}
-          lastPeak=now;}
-      }
-    }
-    if(now-lastPeak>2500&&streak){streak=0;pend=0;}
+    var m=Math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z),now=e.timeStamp||performance.now();
+    if(g===null){g=m;lastT=now;nextEval=now+O.hop;return;}
+    var dt=Math.min(100,Math.max(1,now-lastT));lastT=now;
+    g+=(m-g)*(1-Math.exp(-dt/2000));
+    var k=1-Math.exp(-dt/40);f1+=(m-g-f1)*k;f2+=(f1-f2)*k;hp+=(f2-hp)*(1-Math.exp(-dt/600));
+    buf.push([now,f2-hp]);
+    if(now>=nextEval){evaluate(now);nextEval+=O.hop;if(nextEval<now)nextEval=now+O.hop;}
   }
   function lock(){if(navigator.wakeLock&&on){navigator.wakeLock.request("screen").then(function(w){wake=w;}).catch(function(){});}}
   function start(){
-    on=true;count=0;streak=0;pend=0;lastPeak=0;window.addEventListener("devicemotion",onMotion);lock();show();
+    on=true;count=0;raw=0;resetAlg();calWrap.hidden=true;window.addEventListener("devicemotion",onMotion);lock();show();
     clearInterval(saveT);saveT=setInterval(flush,15000);
-    toast("Brojanje počelo. Ne zaključavaj ekran.");
+    toast("Brojanje počelo. Prvih par sekundi algoritam hvata ritam.");
   }
   function stop(){
     on=false;window.removeEventListener("devicemotion",onMotion);flush();clearInterval(saveT);
     if(wake){try{wake.release();}catch(e){}wake=null;}
     show();toast("Dodato "+count+" koraka");
+    if(count>=20){calWrap.hidden=false;calIn.value="";}
   }
+  document.getElementById("walkCalBtn").onclick=function(){
+    var real=Math.round(+calIn.value);if(!(real>0)){toast("Upiši koliko si koraka stvarno napravio.");return;}
+    var diff=real-count,t=todayStr(),d=day(t);d.steps=Math.max(0,(+d.steps||0)+diff);saveDay(t);
+    if(cur===t){document.getElementById("steps").value=d.steps;renderWeek();renderBalance(totals().k);}
+    if(raw>=20){factor=Math.min(1.6,Math.max(0.5,real/raw));lsSet("forma90_stepf",factor);}
+    count=real;show();calWrap.hidden=true;
+    toast("Ispravljeno. Brojač je kalibrisan za tvoj hod.");
+  };
   btn.hidden=false;
   btn.onclick=function(){
     if(on){stop();return;}
     if(typeof DeviceMotionEvent.requestPermission==="function"){
-      DeviceMotionEvent.requestPermission().then(function(r){if(r==="granted")start();else toast("Dozvoli pristup pokretu i orijentaciji u postavkama.");}).catch(function(){toast("Nije dozvoljen pristup senzoru pokreta.");});
+      DeviceMotionEvent.requestPermission().then(function(r){if(r==="granted")start();else toast("Dozvoli pristup pokretu i orijentaciji u postavkama.");}).catch(function(){start();});
     }else start();
   };
   document.addEventListener("visibilitychange",function(){if(document.hidden)flush();else if(on)lock();});
