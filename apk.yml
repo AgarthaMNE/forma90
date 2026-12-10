@@ -1,0 +1,342 @@
+name: Napravi APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Pripremi Android projekat
+        run: |
+          mkdir -p android/app/src/main/java/me/forma90/app android/app/src/main/res/values android/app/src/main/res/xml android/app/src/main/res/mipmap-xxxhdpi android/app/src/main/assets
+          cat > android/settings.gradle <<'FORMA_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "Forma90"
+          include ':app'
+          FORMA_EOF
+          cat > android/build.gradle <<'FORMA_EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          FORMA_EOF
+          cat > android/gradle.properties <<'FORMA_EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          FORMA_EOF
+          cat > android/app/build.gradle <<'FORMA_EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'me.forma90.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "me.forma90.app"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+                  versionName "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+              }
+              signingConfigs {
+                  forma {
+                      storeFile file('forma90.p12')
+                      storeType 'pkcs12'
+                      storePassword 'forma90pass'
+                      keyAlias 'forma90'
+                      keyPassword 'forma90pass'
+                  }
+              }
+              buildTypes { release { minifyEnabled false; signingConfig signingConfigs.forma } }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          dependencies {
+              implementation 'androidx.core:core:1.13.1'
+              implementation 'androidx.webkit:webkit:1.11.0'
+          }
+          FORMA_EOF
+          cat > android/app/src/main/AndroidManifest.xml <<'FORMA_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+              <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
+              <queries><intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent></queries>
+              <application android:label="Forma 90" android:icon="@mipmap/ic_launcher" android:allowBackup="true" android:theme="@style/AppTheme">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|smallestScreenSize"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <provider android:name="androidx.core.content.FileProvider" android:authorities="me.forma90.app.files"
+                      android:exported="false" android:grantUriPermissions="true">
+                      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          FORMA_EOF
+          cat > android/app/src/main/res/values/themes.xml <<'FORMA_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">@color/bg</item>
+                  <item name="android:statusBarColor">@color/bg</item>
+                  <item name="android:navigationBarColor">@color/bg</item>
+                  <item name="android:windowLightStatusBar">true</item>
+              </style>
+              <color name="bg">#eaf2f6</color>
+          </resources>
+          FORMA_EOF
+          cat > android/app/src/main/res/xml/file_paths.xml <<'FORMA_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="camera" path="camera/" />
+              <cache-path name="share" path="share/" />
+          </paths>
+          FORMA_EOF
+          cat > android/app/src/main/java/me/forma90/app/MainActivity.java <<'FORMA_EOF'
+          package me.forma90.app;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.pm.PackageManager;
+          import android.hardware.Sensor;
+          import android.hardware.SensorEvent;
+          import android.hardware.SensorEventListener;
+          import android.hardware.SensorManager;
+          import android.os.Build;
+          import android.content.ClipData;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.MediaStore;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          import androidx.core.content.FileProvider;
+          import androidx.webkit.WebViewAssetLoader;
+
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.nio.charset.StandardCharsets;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class MainActivity extends Activity implements SensorEventListener {
+              private SensorManager sm;
+              private Sensor stepSensor;
+              private volatile float lastSteps = -1f;
+              private boolean listening = false;
+              private static final String AUTH = "me.forma90.app.files";
+              private static final int REQ = 41;
+              private WebView web;
+              private ValueCallback<Uri[]> cb;
+              private Uri camUri;
+              private File camFile;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.parseColor("#eaf2f6"));
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setTextZoom(100);
+
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          return loader.shouldInterceptRequest(r.getUrl());
+                      }
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          Uri u = r.getUrl();
+                          if ("appassets.androidplatform.net".equals(u.getHost())) return false;
+                          try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                          return true;
+                      }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> c, FileChooserParams p) {
+                          return choose(c, p);
+                      }
+                  });
+                  web.addJavascriptInterface(new Bridge(), "Android");
+                  sm = (SensorManager) getSystemService(SENSOR_SERVICE);
+                  if (sm != null) stepSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+                  if (stepSensor != null && Build.VERSION.SDK_INT >= 29
+                          && checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 77);
+                  } else startSteps();
+                  if (b != null) web.restoreState(b);
+                  else web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+              }
+
+              private boolean choose(ValueCallback<Uri[]> c, WebChromeClient.FileChooserParams p) {
+                  if (cb != null) cb.onReceiveValue(null);
+                  cb = c;
+                  boolean img = false;
+                  String[] acc = p.getAcceptTypes();
+                  if (acc != null) for (String a : acc) if (a != null && a.contains("image")) img = true;
+                  Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                  pick.addCategory(Intent.CATEGORY_OPENABLE);
+                  pick.setType(img ? "image/*" : "*/*");
+                  pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+                  Intent chooser = Intent.createChooser(pick, img ? "Fotografija jela" : "Izaberi fajl");
+                  camUri = null; camFile = null;
+                  if (img) {
+                      try {
+                          File d = new File(getCacheDir(), "camera");
+                          d.mkdirs();
+                          camFile = new File(d, "foto_" + System.currentTimeMillis() + ".jpg");
+                          camUri = FileProvider.getUriForFile(this, AUTH, camFile);
+                          Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                          cam.putExtra(MediaStore.EXTRA_OUTPUT, camUri);
+                          cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          cam.setClipData(ClipData.newRawUri("foto", camUri));
+                          chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cam});
+                      } catch (Exception e) { camUri = null; camFile = null; }
+                  }
+                  try { startActivityForResult(chooser, REQ); return true; }
+                  catch (Exception e) { cb.onReceiveValue(null); cb = null; return false; }
+              }
+
+              @Override
+              protected void onActivityResult(int rq, int rs, Intent data) {
+                  super.onActivityResult(rq, rs, data);
+                  if (rq != REQ || cb == null) return;
+                  List<Uri> out = new ArrayList<>();
+                  if (rs == RESULT_OK) {
+                      if (data != null) {
+                          ClipData cd = data.getClipData();
+                          if (cd != null) { for (int i = 0; i < cd.getItemCount(); i++) { Uri u = cd.getItemAt(i).getUri(); if (u != null) out.add(u); } }
+                          else if (data.getData() != null) out.add(data.getData());
+                      }
+                      boolean took = camFile != null && camFile.exists() && camFile.length() > 0;
+                      if (took && !out.contains(camUri)) out.add(camUri);
+                      if (!took) out.remove(camUri);
+                  }
+                  cb.onReceiveValue(out.isEmpty() ? null : out.toArray(new Uri[0]));
+                  cb = null;
+              }
+
+              private boolean stepPermOk() {
+                  return Build.VERSION.SDK_INT < 29 || checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED;
+              }
+
+              private void startSteps() {
+                  if (listening || sm == null || stepSensor == null || !stepPermOk()) return;
+                  listening = sm.registerListener(this, stepSensor, SensorManager.SENSOR_DELAY_NORMAL);
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int rq, String[] perms, int[] res) {
+                  super.onRequestPermissionsResult(rq, perms, res);
+                  if (rq == 77) startSteps();
+              }
+
+              @Override
+              protected void onResume() { super.onResume(); startSteps(); if (web != null) web.evaluateJavascript("window.f90Steps&&window.f90Steps()", null); }
+
+              @Override
+              protected void onDestroy() { if (sm != null && listening) sm.unregisterListener(this); super.onDestroy(); }
+
+              @Override
+              public void onSensorChanged(SensorEvent e) { if (e.values != null && e.values.length > 0) lastSteps = e.values[0]; }
+
+              @Override
+              public void onAccuracyChanged(Sensor s, int a) { }
+
+              @Override
+              protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
+
+              @Override
+              public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+
+              private class Bridge {
+                  // -1 = nema senzora, -2 = nema dozvole, -3 = senzor jos nije javio vrijednost
+                  @JavascriptInterface
+                  public float stepCounter() {
+                      if (stepSensor == null) return -1f;
+                      if (!stepPermOk()) return -2f;
+                      if (lastSteps < 0) return -3f;
+                      return lastSteps;
+                  }
+
+                  @JavascriptInterface
+                  public void askStepPermission() {
+                      runOnUiThread(() -> {
+                          if (Build.VERSION.SDK_INT >= 29 && !stepPermOk())
+                              requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 77);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void shareFile(String name, String content) {
+                      try {
+                          File d = new File(getCacheDir(), "share");
+                          d.mkdirs();
+                          File f = new File(d, name.replaceAll("[^A-Za-z0-9._-]", "_"));
+                          try (FileOutputStream fo = new FileOutputStream(f)) { fo.write(content.getBytes(StandardCharsets.UTF_8)); }
+                          Uri u = FileProvider.getUriForFile(MainActivity.this, AUTH, f);
+                          Intent send = new Intent(Intent.ACTION_SEND);
+                          send.setType(name.endsWith(".html") ? "text/html" : name.endsWith(".txt") ? "text/plain" : "application/json");
+                          send.putExtra(Intent.EXTRA_STREAM, u);
+                          send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          final Intent ch = Intent.createChooser(send, name.endsWith(".json") ? "Sačuvaj kopiju" : "Podijeli izvještaj");
+                          runOnUiThread(() -> startActivity(ch));
+                      } catch (Exception ignored) { }
+                  }
+              }
+          }
+          FORMA_EOF
+          cp index.html manifest.webmanifest icon-192.png icon-512.png android/app/src/main/assets/
+          sed -i '/serviceWorker/d' android/app/src/main/assets/index.html
+          cp icon-192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          echo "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" | base64 -d > android/app/forma90.p12
+
+      - name: Build
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Objavi APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk Forma90.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Forma 90 APK ${{ github.run_number }}
+          files: Forma90.apk
+          make_latest: true
