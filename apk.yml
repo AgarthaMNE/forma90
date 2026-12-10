@@ -141,6 +141,8 @@ jobs:
           import android.net.Uri;
           import android.os.Bundle;
           import android.provider.MediaStore;
+          import android.print.PrintAttributes;
+          import android.print.PrintManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
@@ -167,6 +169,7 @@ jobs:
               private static final String AUTH = "me.forma90.app.files";
               private static final int REQ = 41;
               private WebView web;
+              private WebView printView;
               private ValueCallback<Uri[]> cb;
               private Uri camUri;
               private File camFile;
@@ -304,6 +307,23 @@ jobs:
                       if (!stepPermOk()) return -2f;
                       if (lastSteps < 0) return -3f;
                       return lastSteps;
+                  }
+
+                  @JavascriptInterface
+                  public void printHtml(final String name, final String html) {
+                      runOnUiThread(() -> {
+                          final WebView pv = new WebView(MainActivity.this);
+                          pv.setWebViewClient(new WebViewClient() {
+                              @Override
+                              public void onPageFinished(WebView v, String url) {
+                                  PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                                  String job = name.replaceAll("[^A-Za-z0-9._-]", "_");
+                                  if (pm != null) pm.print(job, v.createPrintDocumentAdapter(job), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+                              }
+                          });
+                          printView = pv;
+                          pv.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+                      });
                   }
 
                   @JavascriptInterface
