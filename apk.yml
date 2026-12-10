@@ -6,12 +6,23 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      F90_KS_PASS: ${{ secrets.F90_KS_PASS }}
+      F90_KEYSTORE: ${{ secrets.F90_KEYSTORE }}
     steps:
+      - name: Provjeri tajne
+        run: |
+          if [ -z "$F90_KEYSTORE" ] || [ -z "$F90_KS_PASS" ]; then
+            echo "::error::Nedostaju tajne F90_KEYSTORE i F90_KS_PASS (Settings > Secrets and variables > Actions)"; exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
@@ -58,9 +69,9 @@ jobs:
                   forma {
                       storeFile file('forma90.p12')
                       storeType 'pkcs12'
-                      storePassword 'forma90pass'
+                      storePassword System.getenv("F90_KS_PASS")
                       keyAlias 'forma90'
-                      keyPassword 'forma90pass'
+                      keyPassword System.getenv("F90_KS_PASS")
                   }
               }
               buildTypes { release { minifyEnabled false; signingConfig signingConfigs.forma } }
@@ -325,7 +336,7 @@ jobs:
           cp index.html manifest.webmanifest icon-192.png icon-512.png android/app/src/main/assets/
           sed -i '/serviceWorker/d' android/app/src/main/assets/index.html
           cp icon-192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-          echo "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" | base64 -d > android/app/forma90.p12
+          echo "$F90_KEYSTORE" | base64 -d > android/app/forma90.p12
 
       - name: Build
         working-directory: android
