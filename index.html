@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="sr-Latn-ME"><head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://generativelanguage.googleapis.com https://api.anthropic.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Forma 90</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Forma 90">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}.stepAuto{margin-top:12px;display:flex;flex-direction:column;gap:10px}.stepAuto p{margin:0}.walkLive{display:flex;align-items:baseline;gap:8px}.walkLive b{font-family:var(--display);font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}#walkBtn{width:100%}.walkCal{display:flex;flex-direction:column;gap:8px}#walkBtn.on{background:var(--accent,#16b3a3);color:#fff}
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}.stepAuto{margin-top:12px;display:flex;flex-direction:column;gap:10px}.stepAuto p{margin:0}.walkLive{display:flex;align-items:baseline;gap:8px}.walkLive b{font-family:var(--display);font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}#walkBtn{width:100%}.walkCal{display:flex;flex-direction:column;gap:8px}.syncDot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:6px;animation:f90p 1s ease-in-out infinite}@keyframes f90p{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.syncDot{animation:none}}#walkBtn.on{background:var(--accent,#16b3a3);color:#fff}
 .repPeriod{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.repPeriod button{min-height:40px}.repPeriod button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}.repStats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}.repStats .stat b{font-size:15px;white-space:normal;overflow:visible;line-height:1.2}.repChart{width:100%;height:auto;display:block}#repCard h3{font-size:15px;margin:16px 0 4px}.repDay{border-top:1px solid var(--line);padding:8px 0}.repDay summary{cursor:pointer;display:flex;flex-direction:column;gap:2px;list-style:none}.repDay summary::-webkit-details-marker{display:none}.repFoods{margin:6px 0 0;padding-left:18px;font-size:14px}.repTr li{color:var(--accent)}#repBody{margin-bottom:12px}
 </style>
 </head><body>
@@ -358,24 +358,6 @@ button.edit .pen{color:var(--muted);font-size:12px;margin-left:4px}
       <p class="note" id="burnNote" style="margin:0"></p>
     </div>
 
-    <div class="card" id="photoCard">
-      <div class="row"><h2>Obrok sa fotografije</h2><span class="pill">AI procjena</span></div>
-      <p class="note aiOff" style="margin:0" id="aiOff"></p>
-      <div class="photoPick">
-        <span class="btn photoBtn" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Fotografiši ili izaberi slike</span>
-        <input id="photoInput" type="file" accept="image/*" multiple aria-label="Fotografiši ili izaberi slike">
-      </div>
-      <div class="thumbs" id="thumbs"></div>
-      <input id="photoNote" placeholder="Dodatno, npr. pola porcije, prženo na ulju" aria-label="Napomena uz fotografiju">
-      <button class="primary" id="photoBtn" disabled>Izračunaj kalorije</button>
-      <p class="note" id="photoStatus" style="margin:0" aria-live="polite"></p>
-      <div id="photoResult" hidden>
-        <div class="row"><b id="prMeal"></b><span class="pill" id="prConf"></span></div>
-        <ul class="list" id="prList"></ul>
-        <div class="row"><span class="sub" id="prTotal"></span><button class="primary" id="prAdd">Dodaj u dnevnik</button></div>
-      </div>
-    </div>
-
     <div class="card">
       <h2>Dodaj hranu</h2>
       <p class="note" style="margin:0">Dodirni namirnicu i upiši koliko si pojeo. <span id="foodHint"></span></p>
@@ -514,19 +496,6 @@ button.edit .pen{color:var(--muted);font-size:12px;margin-left:4px}
         <label class="sub">Visina (cm)<input id="sHeight" type="number"></label>
       </div>
       <button id="saveSettings">Sačuvaj ciljeve</button>
-    </div>
-
-    <div class="card">
-      <h2>AI procjena fotografija</h2>
-      <label class="sub">Servis<select id="sProv"><option value="gemini">Google Gemini (besplatno)</option><option value="claude">Claude (plaćeno, preciznije)</option></select></label>
-      <p class="note" style="margin:0" id="provNote"></p>
-      <label class="sub">API ključ<input id="sKey" type="password" autocomplete="off"></label>
-      <label class="sub">Model<input id="sModel" type="text" autocomplete="off"></label>
-      <div class="grid2">
-        <button class="primary" id="saveKey">Sačuvaj ključ</button>
-        <button id="testKey">Provjeri ključ</button>
-      </div>
-      <p class="note" id="keyStatus" style="margin:0" aria-live="polite"></p>
     </div>
 
     <div class="card">
@@ -1223,7 +1192,7 @@ function renderBalance(intake){
   };
   document.getElementById("repCopy").onclick=function(){
     var t=text(build()),st=document.getElementById("repStatus");
-    function ok(){st.textContent="Tekst izvještaja je kopiran. Možeš ga zalijepiti u poruku, mail ili AI za analizu.";}
+    function ok(){st.textContent="Tekst izvještaja je kopiran. Možeš ga zalijepiti u poruku ili mail.";}
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,fb);else fb();
     function fb(){var ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");ok();}catch(e){st.textContent="Kopiranje nije uspjelo.";}ta.remove();}
   };
@@ -1364,12 +1333,13 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
   if(typeof DeviceMotionEvent==="undefined"){card.hidden=true;return;}
   info.innerHTML='Uključi <b>Režim šetnje</b>, telefon drži u džepu ili ruci, ekran ostaje upaljen.';
   var calWrap=document.getElementById("walkCal"),calIn=document.getElementById("walkCalIn");
-  var factor=+(lsGet("forma90_stepf")||1); if(!(factor>=0.5&&factor<=1.6))factor=1;
+  var factor=+(lsGet("forma90_stepf")||1); if(!(factor>=0.5&&factor<=2.2))factor=1;
   var on=false,count=0,raw=0,unsaved=0,wake=null,saveT=null;
   var g=null,f1=0,f2=0,hp=0,lastT=0,buf=[],nextEval=0,frac=0,okRun=0,pendSteps=0;
-  var O={win:4000,hop:1000,minLag:280,maxStep:1100,maxLag:2300,rMin:0.15,rel:0.2,std:0.12,confirm:3,r2:0.6,half:-0.2};
-  function resetAlg(){g=null;f1=f2=hp=0;buf=[];frac=0;okRun=0;pendSteps=0;}
-  function show(){live.hidden=!on&&!count;live.innerHTML='<b>'+count+'</b><span class="sub">'+(on?'koraka u ovoj šetnji':'koraka dodato iz zadnje šetnje')+'</span>';btn.textContent=on?"Završi šetnju":"Režim šetnje";btn.classList.toggle("on",on);}
+  var O={win:4000,hop:500,minLag:280,maxStep:1100,maxLag:2300,rMin:0.15,rel:0.2,std:0.12,confirm:6,r2:0.6,rS:0.8,half:-0.5,bf:2500};
+  function resetAlg(){g=null;f1=f2=hp=0;buf=[];frac=0;okRun=0;pendSteps=0;syncing=false;}
+  var syncing=false;function setSync(v){if(!on||(v&&okRun>=O.confirm))v=false;if(v!==syncing){syncing=v;show();}}
+  function show(){live.hidden=!on&&!count;live.innerHTML='<b>'+count+'</b><span class="sub">'+(on?(syncing?'<span class="syncDot"></span>hvatam ritam hoda…':'koraka u ovoj šetnji'):'koraka dodato iz zadnje šetnje')+'</span>';btn.textContent=on?"Završi šetnju":"Režim šetnje";btn.classList.toggle("on",on);}
   function flush(){if(unsaved>0){addSteps(unsaved);unsaved=0;}}
   function addRaw(n){raw+=n;var c=Math.round(raw*factor),d=c-count;if(d>0){count=c;unsaved+=d;if(unsaved>=20)flush();show();}}
   function evaluate(now){
@@ -1378,20 +1348,20 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
     var N=Math.floor(O.win/20),x=new Float64Array(N),j=0,i,L;
     for(i=0;i<N;i++){var t=t0+i*20;while(j<buf.length-2&&buf[j+1][0]<t)j++;var A=buf[j],B=buf[j+1]||A;var u=B[0]>A[0]?Math.min(1,Math.max(0,(t-A[0])/(B[0]-A[0]))):0;x[i]=A[1]+(B[1]-A[1])*u;}
     var mean=0;for(i=0;i<N;i++)mean+=x[i];mean/=N;var r0=0;for(i=0;i<N;i++){x[i]-=mean;r0+=x[i]*x[i];}
-    if(Math.sqrt(r0/N)<O.std||!r0){okRun=0;pendSteps=0;return;}
+    if(Math.sqrt(r0/N)<O.std||!r0){okRun=0;pendSteps=0;setSync(false);return;}
     var L1=Math.round(O.minLag/20),L2=Math.round(O.maxLag/20),Ls=Math.round(O.maxStep/20),r=new Float64Array(L2+2);
     for(L=L1-1;L<=L2+1;L++){var s=0;for(i=0;i+L<N;i++)s+=x[i]*x[i+L];r[L]=s/r0*N/(N-L);}
     var rmax=0;for(L=L1;L<=L2;L++)if(r[L]>rmax)rmax=r[L];
     var lag=0;
     for(L=L1;L<=Ls;L++){if(r[L]>=r[L-1]&&r[L]>=r[L+1]&&r[L]>=O.rMin&&r[L]>=rmax*O.rel){var L2x=2*L,ok2=true;if(L2x+1<=L2)ok2=Math.max(r[L2x-1],r[L2x],r[L2x+1])>=O.r2;if(ok2){lag=L;break;}}}
-    if(!lag){for(L=Ls+1;L<=L2;L++){if(r[L]>=r[L-1]&&r[L]>=r[L+1]&&r[L]>=O.r2&&r[L]>=rmax*0.9){lag=L;break;}}}
+    if(!lag){for(L=Ls+1;L<=L2;L++){if(r[L]>=r[L-1]&&r[L]>=r[L+1]&&r[L]>=O.rS&&r[L]>=rmax*0.9){lag=L;break;}}}
     if(lag&&lag>=2*L1){var h=Math.round(lag/2),best=-1;for(L=Math.max(L1,h-2);L<=h+2;L++)if(r[L]>=r[L-1]&&r[L]>=r[L+1]&&(best<0||r[L]>r[best]))best=L;if(best>0&&r[best]>O.half)lag=best;}
-    if(!lag||lag>Ls){okRun=0;pendSteps=0;return;}
+    if(!lag){okRun=0;pendSteps=0;setSync(false);return;}
     var den=r[lag-1]-2*r[lag]+r[lag+1],off=den<0?Math.max(-0.5,Math.min(0.5,0.5*(r[lag-1]-r[lag+1])/den)):0;
-    var per=(lag+off)*20,steps=O.hop/per;
-    okRun++;
+    var per=(lag+off)*20/(lag>Ls?2:1),steps=O.hop/per;
+    okRun++;setSync(true);
     if(okRun<O.confirm){pendSteps+=steps;return;}
-    if(okRun===O.confirm){frac+=pendSteps+steps+1500/per;pendSteps=0;}else frac+=steps;
+    if(okRun===O.confirm){frac+=pendSteps+steps+O.bf/per;pendSteps=0;}else frac+=steps;
     var whole=Math.floor(frac);frac-=whole;if(whole>0)addRaw(whole);
   }
   function onMotion(e){
@@ -1408,7 +1378,7 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
   function start(){
     on=true;count=0;raw=0;resetAlg();calWrap.hidden=true;window.addEventListener("devicemotion",onMotion);lock();show();
     clearInterval(saveT);saveT=setInterval(flush,15000);
-    toast("Brojanje počelo. Prvih par sekundi algoritam hvata ritam.");
+    toast("Kreni. Prvih 5–6 sekundi hvata ritam, onda se koraci dodaju i za to vrijeme.");
   }
   function stop(){
     on=false;window.removeEventListener("devicemotion",onMotion);flush();clearInterval(saveT);
@@ -1420,7 +1390,7 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
     var real=Math.round(+calIn.value);if(!(real>0)){toast("Upiši koliko si koraka stvarno napravio.");return;}
     var diff=real-count,t=todayStr(),d=day(t);d.steps=Math.max(0,(+d.steps||0)+diff);saveDay(t);
     if(cur===t){document.getElementById("steps").value=d.steps;renderWeek();renderBalance(totals().k);}
-    if(raw>=20){factor=Math.min(1.6,Math.max(0.5,real/raw));lsSet("forma90_stepf",factor);}
+    if(raw>=20){factor=Math.min(2.2,Math.max(0.5,real/raw));lsSet("forma90_stepf",factor);}
     count=real;show();calWrap.hidden=true;
     toast("Ispravljeno. Brojač je kalibrisan za tvoj hod.");
   };
@@ -1930,6 +1900,7 @@ function showTab(t){
 }
 var h=(location.hash||"").slice(1);if(TITLES[h])showTab(h);
 
+try{["forma90_gkey","forma90_gmodel","forma90_key","forma90_model","forma90_prov"].forEach(function(k){localStorage.removeItem(k);});}catch(e){}
 fillSettings();
 initStore();fillSettings();document.body.dataset.tab="danas";
 document.getElementById("exportBtn").onclick=function(){
@@ -1950,170 +1921,6 @@ document.getElementById("importInput").addEventListener("change",function(){
   };fr.readAsText(f);
 });
 
-/* =================== AI: kalorije sa fotografije =================== */
-var PROV={
-  gemini:{model:"gemini-flash-latest",kKey:"forma90_gkey",kModel:"forma90_gmodel",ph:"AIza…",
-    note:"Besplatan ključ: aistudio.google.com → Get API key (Google nalog, bez kartice). Besplatni nivo ima dnevni limit, a Google smije koristiti poslate slike za poboljšanje svojih modela. Ključ se čuva samo na ovom uređaju."},
-  claude:{model:"claude-sonnet-5-5",kKey:"forma90_key",kModel:"forma90_model",ph:"sk-ant-…",
-    note:"Ključ sa console.anthropic.com, uz dopunjen kredit. Jedna fotografija košta oko 1–2 centa. Ključ se čuva samo na ovom uređaju."}
-};
-function ls(k,v){try{if(v===undefined)return localStorage.getItem(k)||"";localStorage.setItem(k,v);}catch(e){return "";}}
-function getProv(){var p=ls("forma90_prov");return PROV[p]?p:"gemini";}
-function getKey(pr){return ls(PROV[pr||getProv()].kKey);}
-function getModel(pr){pr=pr||getProv();return ls(PROV[pr].kModel)||PROV[pr].model;}
-function blobToB64(b){return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){res(String(fr.result).split(",")[1]);};fr.onerror=rej;fr.readAsDataURL(b);});}
-async function post(url,headers,body,ms){
-  var ctl=window.AbortController?new AbortController():null,tm=ctl?setTimeout(function(){ctl.abort();},ms||90000):0;
-  try{var r=await fetch(url,{method:"POST",headers:headers,body:body,signal:ctl?ctl.signal:undefined});var t=await r.text();clearTimeout(tm);return {status:r.status,body:t};}
-  catch(e){clearTimeout(tm);return {status:e&&e.name==="AbortError"?-1:0,body:""};}
-}
-async function askAI(prompt,images,maxTokens){
-  var pr=getProv(),key=getKey(pr);if(!key)throw {code:"no_key"};
-  var imgs=[];for(var i=0;i<(images||[]).length;i++)imgs.push({mime:"image/jpeg",data:await blobToB64(images[i])});
-  var r,j=null;
-  if(pr==="gemini"){
-    var parts=imgs.map(function(x){return {inline_data:{mime_type:x.mime,data:x.data}};});parts.push({text:prompt});
-    var models=[getModel(pr)];["gemini-2.5-flash","gemini-2.5-flash-lite","gemini-2.0-flash"].forEach(function(m){if(models.indexOf(m)<0)models.push(m);});
-    var hdr={"content-type":"application/json","x-goog-api-key":key};
-    var json=!!(images&&images.length);
-    var gc=function(think){var g={maxOutputTokens:8192,temperature:0.2};if(json)g.responseMimeType="application/json";
-      if(think==="budget")g.thinkingConfig={thinkingBudget:0};if(think==="level")g.thinkingConfig={thinkingLevel:"low"};return g;};
-    var em="",st=document.getElementById("photoStatus");
-    outer:
-    for(var mi=0;mi<models.length;mi++){
-      var url="https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(models[mi])+":generateContent";
-      var tries=["budget","level",null];
-      for(var t=0;t<tries.length;t++){
-        for(var att=0;att<2;att++){
-          r=await post(url,hdr,JSON.stringify({contents:[{role:"user",parts:parts}],generationConfig:gc(tries[t])}),60000);
-          j=null;try{j=JSON.parse(r.body);}catch(e){}
-          em=(j&&j.error&&j.error.message)||"";
-          if((r.status>=500||r.status===-1)&&att===0){if(st&&json)st.textContent="Server je zauzet, pokušavam ponovo…";await new Promise(function(z){setTimeout(z,2500);});continue;}
-          break;
-        }
-        if(r.status===400&&/thinking/i.test(em))continue;   // model ne podržava ovo podešavanje
-        break;
-      }
-      // zauzet, nema modela ili limit za ovaj model -> probaj sljedeći model
-      if(r.status>=500||r.status===-1||r.status===404||r.status===429){if(st&&json&&mi+1<models.length)st.textContent="Pokušavam drugi Gemini model…";continue outer;}
-      break;
-    }
-    if(r.status===-1)throw {code:"timeout"};
-    if(r.status===0)throw {code:"network"};
-    if(/api key|API_KEY/i.test(em)||r.status===401)throw {code:"bad_key"};
-    if(r.status===403)throw {code:"no_access"};
-    if(r.status===404)throw {code:"bad_model"};
-    if(r.status===429)throw {code:"free_limit"};
-    if(r.status>=500)throw {code:"busy"};
-    if(r.status!==200||!j)throw {code:"other",message:em||("HTTP "+r.status)};
-    var c=j.candidates&&j.candidates[0];
-    if(!c)throw {code:j.promptFeedback&&j.promptFeedback.blockReason?"refused":"other",message:"prazan odgovor"};
-    var txt=(c.content&&c.content.parts||[]).filter(function(x){return x.text&&!x.thought;}).map(function(x){return x.text;}).join("");
-    if(!txt&&c.finishReason)throw {code:c.finishReason==="SAFETY"?"refused":"cut",message:c.finishReason};
-    return txt;
-  }
-  var content=imgs.map(function(x){return {type:"image",source:{type:"base64",media_type:x.mime,data:x.data}};});content.push({type:"text",text:prompt});
-  r=await post("https://api.anthropic.com/v1/messages",
-    {"content-type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
-    JSON.stringify({model:getModel(pr),max_tokens:maxTokens||1500,messages:[{role:"user",content:content}]}));
-  try{j=JSON.parse(r.body);}catch(e){}
-  if(r.status===0)throw {code:"network"};
-  if(r.status===401||r.status===403)throw {code:"bad_key"};
-  if(r.status===404)throw {code:"bad_model"};
-  if(r.status===429||r.status>=500)throw {code:"busy"};
-  if(r.status===400&&j&&j.error&&/credit/i.test(j.error.message||""))throw {code:"no_credit"};
-  if(r.status!==200||!j||!j.content)throw {code:"other",message:j&&j.error?j.error.message:("HTTP "+r.status)};
-  return j.content.filter(function(c){return c.type==="text";}).map(function(c){return c.text;}).join("");
-}
-function parseJson(t){
-  try{return JSON.parse(t);}catch(e){}
-  var m=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(m){try{return JSON.parse(m[1]);}catch(e){}}
-  var a=t.indexOf("{"),b=t.lastIndexOf("}");if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1));}catch(e){}}
-  throw {code:"invalid_json"};
-}
-function aiErr(e){
-  var c=e&&e.code,g=getProv()==="gemini";
-  var M={no_key:"Prvo upiši API ključ: Napredak → AI procjena fotografija.",
-    bad_key:"API ključ nije ispravan. Kopiraj ga ponovo sa "+(g?"aistudio.google.com.":"console.anthropic.com."),
-    no_access:"Ključ nema dozvolu za ovaj servis ili servis nije dostupan u tvojoj zemlji.",
-    free_limit:"Potrošen je besplatni limit za ovaj minut ili dan. Pokušaj kasnije.",
-    bad_model:"Model nije dostupan. U podešavanjima vrati model na "+PROV[getProv()].model+".",
-    busy:"Servis je trenutno zauzet. Pokušaj ponovo za minut.",network:"Nema interneta ili veza nije uspjela.",
-    no_credit:"Na Claude API nalogu nema kredita.",refused:"Servis nije htio da obradi ovu sliku. Probaj drugu.",
-    invalid_json:"Odgovor nije bio potpun. Pokušaj ponovo.",
-    cut:"Odgovor je prekinut. Pokušaj ponovo ili sa jednom fotografijom.",
-    timeout:"Servis predugo odgovara (preko 75 s). Provjeri internet i pokušaj ponovo."};
-  return (M[c]||("Greška: "+((e&&e.message)||"nepoznata")+"."))+(c&&c!=="no_key"?" (kod: "+c+(e&&e.message&&M[c]?", "+e.message:"")+")":"");
-}
-function aiState(){var el=document.getElementById("aiOff"),has=!!getKey();el.hidden=has;el.textContent=has?"":"Za ovo upiši besplatan API ključ: Napredak → AI procjena fotografija.";}
-
-var photos=[],photoRes=null;
-async function toJpeg(f){
-  try{var bmp=await createImageBitmap(f,{imageOrientation:"from-image"});var sc=Math.min(1,1024/Math.max(bmp.width,bmp.height));
-    var cv=document.createElement("canvas");cv.width=Math.round(bmp.width*sc);cv.height=Math.round(bmp.height*sc);
-    cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
-    return await new Promise(function(r){cv.toBlob(function(b){r(b||f);},"image/jpeg",0.85);});}
-  catch(e){
-    try{var url=URL.createObjectURL(f),im=new Image();await new Promise(function(r,j){im.onload=r;im.onerror=j;im.src=url;});
-      var sc2=Math.min(1,1024/Math.max(im.width,im.height)),c2=document.createElement("canvas");c2.width=Math.round(im.width*sc2);c2.height=Math.round(im.height*sc2);
-      c2.getContext("2d").drawImage(im,0,0,c2.width,c2.height);URL.revokeObjectURL(url);
-      return await new Promise(function(r){c2.toBlob(function(b){r(b||f);},"image/jpeg",0.85);});}catch(e2){return f;}}
-}
-function renderThumbs(){var th=document.getElementById("thumbs");th.innerHTML="";photos.forEach(function(f){var im=document.createElement("img");im.alt="Izabrana fotografija";im.src=URL.createObjectURL(f);th.appendChild(im);});document.getElementById("photoBtn").disabled=!photos.length;}
-document.getElementById("photoInput").addEventListener("change",async function(){
-  var inp=this,fs=Array.prototype.slice.call(inp.files||[]),st=document.getElementById("photoStatus");if(!fs.length)return;
-  st.textContent="Pripremam fotografije…";var out=[];for(var i=0;i<fs.length;i++)out.push(await toJpeg(fs[i]));
-  photos=photos.concat(out).slice(-4);inp.value="";st.textContent="Izabrano: "+photos.length+" (najviše 4). Dodirni „Izračunaj kalorije”.";
-  document.getElementById("photoResult").hidden=true;renderThumbs();
-});
-document.getElementById("photoBtn").onclick=async function(){
-  var btn=this,st=document.getElementById("photoStatus");if(!photos.length)return;
-  if(!getKey()){st.textContent=aiErr({code:"no_key"});return;}
-  btn.disabled=true;st.textContent="Analiziram fotografije… (10–40 s)";
-  var note=document.getElementById("photoNote").value.trim();
-  var prompt="Ti si nutricionista. Na fotografijama je hrana koju je korisnik pojeo (Crna Gora: domaća, balkanska i mediteranska kuhinja). "+
-    "Prepoznaj svaku namirnicu ili jelo, procijeni gramažu prema veličini porcije (standardni tanjir je oko 26 cm) i izračunaj kalorije, proteine, ugljene hidrate i masti. "+
-    "Uračunaj ulje koje se vidi ili je uobičajeno za taj način spremanja. Ako više slika prikazuje isto jelo, ne računaj ga dvaput."+
-    (note?" Napomena korisnika: "+note+".":"")+
-    ' Odgovori isključivo JSON objektom: {"meal":"kratak naziv obroka","items":[{"name":"naziv","grams":150,"kcal":250,"prot":30,"carb":10,"fat":8}],"confidence":"niska|srednja|visoka","note":"jedna kratka rečenica"}. '+
-    "Nazive piši na crnogorskom, latinicom. Brojevi su cijeli. Ako nema hrane, vrati prazan items i to reci u note.";
-  try{
-    var r=parseJson(await askAI(prompt,photos,1500));
-    var items=(r&&Array.isArray(r.items)?r.items:[]).map(function(x){return {name:String(x.name||"Namirnica"),grams:+x.grams||0,kcal:Math.round(+x.kcal||0),prot:Math.round(+x.prot||0),carb:Math.round(+x.carb||0),fat:Math.round(+x.fat||0),on:true};}).filter(function(x){return x.kcal>0;});
-    if(!items.length){st.textContent=(r&&r.note)?String(r.note):"Na slikama nije prepoznata hrana.";return;}
-    photoRes={meal:String(r.meal||"Obrok sa fotografije"),items:items,conf:String(r.confidence||"")};
-    st.textContent=(r.note?String(r.note)+" ":"")+"Provjeri kalorije i ispravi ih ako treba.";renderPhotoRes();
-  }catch(e){st.textContent=aiErr(e);}
-  finally{btn.disabled=!photos.length;}
-};
-function renderPhotoRes(){
-  var r=photoRes;document.getElementById("photoResult").hidden=false;document.getElementById("prMeal").textContent=r.meal;
-  var cf=document.getElementById("prConf");cf.hidden=!r.conf;cf.textContent="sigurnost: "+r.conf;
-  document.getElementById("prList").innerHTML=r.items.map(function(x,k){
-    return '<li><input type="checkbox" data-pron="'+k+'" '+(x.on?"checked":"")+' aria-label="Uključi '+esc(x.name)+'"><span class="name">'+esc(x.name)+'<div class="sub">'+(x.grams?"≈ "+n(x.grams)+" g · ":"")+"P "+n(x.prot)+" g · UH "+n(x.carb)+" g · M "+n(x.fat)+' g</div></span><input class="kin" type="number" inputmode="numeric" data-prk="'+k+'" value="'+x.kcal+'" aria-label="Kalorije za '+esc(x.name)+'"></li>';
-  }).join("");prTotal();
-}
-function prTotal(){var s={k:0,p:0,c:0,f:0};photoRes.items.forEach(function(x){if(x.on){s.k+=x.kcal;s.p+=x.prot;s.c+=x.carb;s.f+=x.fat;}});document.getElementById("prTotal").textContent="Ukupno "+n(s.k)+" kcal";return s;}
-document.getElementById("prList").addEventListener("input",function(e){var t=e.target;
-  if(t.dataset.prk!=null){var it=photoRes.items[+t.dataset.prk],nv=Math.max(0,Math.round(+t.value||0)),f=it.kcal?nv/it.kcal:1;it.prot=Math.round(it.prot*f);it.carb=Math.round(it.carb*f);it.fat=Math.round(it.fat*f);it.kcal=nv;prTotal();}
-  if(t.dataset.pron!=null){photoRes.items[+t.dataset.pron].on=t.checked;prTotal();}});
-document.getElementById("prAdd").onclick=function(){
-  if(!photoRes)return;var s=prTotal();if(!s.k){toast("Nijedna stavka nije izabrana.");return;}
-  var names=photoRes.items.filter(function(x){return x.on;}).map(function(x){return x.name;}).join(", ");
-  day().foods.push({name:photoRes.meal+" (foto): "+names,kcal:s.k,prot:s.p,carb:s.c,fat:s.f});saveDay(cur);
-  photos=[];photoRes=null;renderThumbs();document.getElementById("photoResult").hidden=true;document.getElementById("photoNote").value="";document.getElementById("photoStatus").textContent="";
-  render();toast("Obrok dodat u dnevnik");
-};
-(function(){
-  var sKey=document.getElementById("sKey"),sModel=document.getElementById("sModel"),sProv=document.getElementById("sProv");
-  function show(pr){sProv.value=pr;sKey.value=getKey(pr);sKey.placeholder=PROV[pr].ph;sModel.value=getModel(pr);document.getElementById("provNote").textContent=PROV[pr].note;document.getElementById("keyStatus").textContent="";}
-  show(getProv());
-  sProv.onchange=function(){ls("forma90_prov",sProv.value);show(sProv.value);aiState();};
-  document.getElementById("saveKey").onclick=function(){var pr=sProv.value;ls("forma90_prov",pr);ls(PROV[pr].kKey,sKey.value.trim());ls(PROV[pr].kModel,sModel.value.trim()||PROV[pr].model);sModel.value=getModel(pr);aiState();document.getElementById("keyStatus").textContent=getKey(pr)?"Ključ je sačuvan.":"Ključ je obrisan.";};
-  document.getElementById("testKey").onclick=async function(){var st=document.getElementById("keyStatus"),b=this;b.disabled=true;st.textContent="Provjeravam…";
-    try{await askAI("Odgovori samo riječju: OK",[],10);st.textContent="Ključ radi. Analiza fotografija je spremna.";}catch(e){st.textContent=aiErr(e);}finally{b.disabled=false;}};
-  aiState();
-})();
 })();
 </script>
 
