@@ -18,6 +18,7 @@
 .repBar{height:10px;border-radius:6px;background:var(--surface2);overflow:hidden;margin:4px 0 6px}.repBar i{display:block;height:100%;background:var(--accent)}.repTblWrap{overflow-x:auto}.repTbl{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.repTbl th,.repTbl td{text-align:right;padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap}.repTbl th:first-child,.repTbl td:first-child{text-align:left}.repTbl th{font-size:11px;color:var(--muted);text-transform:uppercase}.repStats .stat .sub{font-size:11.5px}#repBody{margin-top:12px}
 #printArea{display:none}@media print{body.printing>*:not(#printArea){display:none!important}body.printing #printArea{display:block!important;color:#0b2540;background:#fff}body.printing{background:#fff!important;padding:0!important}}
 #pocketBtn,#walkEnd{width:100%}.pocket{position:fixed;inset:0;z-index:9999;background:#000;color:#3a4a55;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}.pocketIn{display:flex;flex-direction:column;align-items:center;gap:10px}.pocket b{font-family:var(--display);font-size:64px;color:#56707f}.pocketRing{margin-top:30px;font-size:13px;padding:10px 16px;border:1px solid #223038;border-radius:20px;transition:background 1s linear}.pocketRing.hold{background:#16b3a3;color:#000}#healthWrap{display:flex;flex-direction:column;gap:6px}.healthHelp ol{padding-left:18px;margin:6px 0}.healthHelp li{margin:3px 0}
+.nativeBox{display:flex;flex-direction:column;gap:8px}.nativeBox .tgl{display:flex;align-items:center;gap:10px;font-weight:600}.nativeBox .tgl input{width:22px;height:22px;accent-color:var(--accent)}#batteryBtn{width:100%}.okDot,.warnDot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle;background:#22a06b}.warnDot{background:#e5a50a}
 </style>
 </head><body>
 <style>
@@ -336,6 +337,12 @@ button.edit .pen{color:var(--muted);font-size:12px;margin-left:4px}
       <div id="stepCard" class="stepAuto">
         <p class="sub" id="stepInfo" role="status"></p>
         <div id="walkLive" class="walkLive" hidden aria-live="polite"></div>
+        <div id="nativeBox" class="nativeBox" hidden>
+          <label class="tgl"><input type="checkbox" id="bgToggle" checked> <span>Broji u pozadini (tiho obavještenje)</span></label>
+          <button id="batteryBtn" type="button">Podešavanja aplikacije (baterija, dozvole)</button>
+          <p class="sub" style="margin:0">Na Samsungu: Baterija → <b>Bez ograničenja</b>, da sistem ne gasi brojanje.</p>
+          <p class="sub" id="nativeDiag" style="margin:0;opacity:.8"></p>
+        </div>
         <button id="walkBtn" type="button" hidden>Režim šetnje</button>
         <div class="grid2"><button id="pocketBtn" type="button" hidden>Džep režim (crni ekran)</button><button id="walkEnd" type="button" hidden>Završi</button></div>
         <div id="healthWrap" hidden>
@@ -1216,6 +1223,172 @@ function renderBalance(intake){
     });
     return h;
   }
+  /* ===== Nabudženi PDF izvještaj ===== */
+  var C={nav:"#0f4c81",blu:"#2f6fb0",tea:"#16b3a3",cor:"#ff7a59",pur:"#8e6cd8",ink:"#0b2540",mut:"#5b7083",grid:"#e3ecf1",soft:"#eef5f8"};
+  function nice(mn,mx,cnt){var span=mx-mn||1,step=Math.pow(10,Math.floor(Math.log10(span/cnt))),err=span/cnt/step;step*=err>=7.5?10:err>=3?5:err>=1.5?2:1;return {lo:Math.floor(mn/step)*step,hi:Math.ceil(mx/step)*step,step:step};}
+  function fmt1(v){return (Math.round(v*10)/10).toLocaleString("sr-Latn-ME",{minimumFractionDigits:1,maximumFractionDigits:1});}
+  function svgOpen(W,H,lbl){return '<svg viewBox="0 0 '+W+' '+H+'" class="ch" role="img" aria-label="'+lbl+'">';}
+  function yAxis(W,H,P,sc,Y,f){var h='';for(var v=sc.lo;v<=sc.hi+1e-9;v+=sc.step){var y=Y(v).toFixed(1);h+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+y+'" y2="'+y+'" stroke="'+C.grid+'" stroke-width="1"/><text x="'+(P.l-6)+'" y="'+y+'" dy="3.5" text-anchor="end" class="ax">'+f(v)+'</text>';}return h;}
+  function xDates(list,X,H,P,max){var h='',n=list.length,step=Math.max(1,Math.ceil(n/(max||7)));for(var i=0;i<n;i+=step){h+='<text x="'+X(i).toFixed(1)+'" y="'+(H-P.b+14)+'" text-anchor="middle" class="ax">'+fmtShort(list[i])+'</text>';}return h;}
+  function dateList(R){var a=[];for(var s=R.start;s<=R.end;s=shift(s,1))a.push(s);return a;}
+  function weightSvg(R){
+    var L=dateList(R),pts=[];L.forEach(function(s,i){var d=state.days[s];if(d&&d.weight)pts.push([i,d.weight]);});
+    if(pts.length<2)return '<p class="empty">Za grafikon težine upiši težinu bar dva puta u periodu.</p>';
+    var W=680,H=230,P={l:40,r:16,t:14,b:24},n=L.length;
+    var ys=pts.map(function(p){return p[1];});if(R.goalW)ys.push(R.goalW);
+    var sc=nice(Math.min.apply(null,ys)-0.3,Math.max.apply(null,ys)+0.3,5);
+    function X(i){return P.l+(n>1?i/(n-1):0.5)*(W-P.l-P.r);}function Y(v){return P.t+(sc.hi-v)/(sc.hi-sc.lo)*(H-P.t-P.b);}
+    var h=svgOpen(W,H,"Težina kroz period")+yAxis(W,H,P,sc,Y,function(v){return fmt1(v);})+xDates(L,X,H,P);
+    if(R.goalW&&R.goalW>=sc.lo&&R.goalW<=sc.hi)h+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+Y(R.goalW).toFixed(1)+'" y2="'+Y(R.goalW).toFixed(1)+'" stroke="'+C.tea+'" stroke-width="1.5" stroke-dasharray="5 4"/><text x="'+(W-P.r)+'" y="'+(Y(R.goalW)-5).toFixed(1)+'" text-anchor="end" class="lb" fill="'+C.ink+'">cilj '+fmt1(R.goalW)+' kg</text>';
+    // regresija
+    var sx=0,sy=0,sxx=0,sxy=0,m=pts.length;pts.forEach(function(p){sx+=p[0];sy+=p[1];sxx+=p[0]*p[0];sxy+=p[0]*p[1];});
+    var den=m*sxx-sx*sx;if(den>0){var b=(m*sxy-sx*sy)/den,a=(sy-b*sx)/m,i0=pts[0][0],i1=n-1;
+      h+='<line x1="'+X(i0).toFixed(1)+'" y1="'+Y(a+b*i0).toFixed(1)+'" x2="'+X(i1).toFixed(1)+'" y2="'+Y(a+b*i1).toFixed(1)+'" stroke="'+C.pur+'" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/>';}
+    var area='M'+X(pts[0][0]).toFixed(1)+' '+(H-P.b)+' '+pts.map(function(p){return 'L'+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);}).join(' ')+' L'+X(pts[m-1][0]).toFixed(1)+' '+(H-P.b)+'Z';
+    h+='<defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+C.blu+'" stop-opacity=".22"/><stop offset="1" stop-color="'+C.blu+'" stop-opacity="0"/></linearGradient></defs><path d="'+area+'" fill="url(#wg)"/>';
+    h+='<path d="'+pts.map(function(p,i){return (i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);}).join(' ')+'" fill="none" stroke="'+C.blu+'" stroke-width="2.2" stroke-linejoin="round"/>';
+    pts.forEach(function(p){h+='<circle cx="'+X(p[0]).toFixed(1)+'" cy="'+Y(p[1]).toFixed(1)+'" r="3.6" fill="'+C.blu+'" stroke="#fff" stroke-width="2"/>';});
+    var f=pts[0],l=pts[m-1];
+    h+='<text x="'+X(f[0]).toFixed(1)+'" y="'+(Y(f[1])-9).toFixed(1)+'" text-anchor="start" class="lb">'+fmt1(f[1])+'</text><text x="'+X(l[0]).toFixed(1)+'" y="'+(Y(l[1])-9).toFixed(1)+'" text-anchor="end" class="lb b">'+fmt1(l[1])+' kg</text>';
+    return h+'</svg><div class="lg"><span><i style="background:'+C.blu+'"></i>izmjerena težina</span><span><i class="dash" style="border-color:'+C.pur+'"></i>trend</span><span><i class="dash" style="border-color:'+C.tea+'"></i>cilj</span></div>';
+  }
+  function kcalSvg(R){
+    var L=dateList(R),v=L.map(function(s){var d=state.days[s];return d&&d.foods&&d.foods.length?totals(s).k:0;});
+    if(!v.some(Boolean))return '<p class="empty">Nema upisane hrane u ovom periodu.</p>';
+    var W=680,H=220,P={l:44,r:12,t:12,b:24},n=L.length,sc=nice(0,Math.max(R.goalK*1.25,Math.max.apply(null,v)),5);
+    var bw=(W-P.l-P.r)/n;function X(i){return P.l+bw*(i+0.5);}function Y(x){return P.t+(sc.hi-x)/(sc.hi-sc.lo)*(H-P.t-P.b);}
+    var h=svgOpen(W,H,"Kalorije po danu")+yAxis(W,H,P,sc,Y,function(x){return n0(x);})+xDates(L,X,H,P);
+    v.forEach(function(x,i){if(!x)return;var y=Y(x),w=Math.max(1.5,bw-2),r=Math.min(4,w/2);h+='<path d="M'+(X(i)-w/2).toFixed(1)+' '+(H-P.b)+'V'+(y+r).toFixed(1)+'q0 -'+r+' '+r+' -'+r+'h'+(w-2*r).toFixed(1)+'q'+r+' 0 '+r+' '+r+'V'+(H-P.b)+'Z" fill="'+(x>R.goalK+100?C.cor:C.tea)+'"/>';});
+    // 7-dnevni prosjek
+    var ma=[],pathd='';for(var i=0;i<n;i++){var s=0,c=0;for(var j=Math.max(0,i-6);j<=i;j++)if(v[j]){s+=v[j];c++;}ma.push(c>=3?s/c:null);}
+    ma.forEach(function(x,i){if(x==null)return;pathd+=(pathd&&ma[i-1]!=null?'L':'M')+X(i).toFixed(1)+' '+Y(x).toFixed(1)+' ';});
+    h+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+Y(R.goalK).toFixed(1)+'" y2="'+Y(R.goalK).toFixed(1)+'" stroke="'+C.ink+'" stroke-width="1.2" stroke-dasharray="5 4"/>';
+    if(pathd)h+='<path d="'+pathd+'" fill="none" stroke="'+C.nav+'" stroke-width="2.2" stroke-linejoin="round"/>';
+    return h+'</svg><div class="lg"><span><i style="background:'+C.tea+'"></i>u cilju</span><span><i style="background:'+C.cor+'"></i>preko cilja</span><span><i class="ln" style="background:'+C.nav+'"></i>prosjek 7 dana</span><span><i class="dash" style="border-color:'+C.ink+'"></i>cilj '+n0(R.goalK)+' kcal</span></div>';
+  }
+  function n0(x){return Math.round(x).toLocaleString("sr-Latn-ME");}
+  function donutSvg(R){
+    if(!R.foodDays)return '';
+    var p=avg(R.p,R.foodDays)*4,c=avg(R.c,R.foodDays)*4,f=avg(R.f,R.foodDays)*9,tot=p+c+f;if(!tot)return '';
+    var seg=[["Proteini",p,C.blu,avg(R.p,R.foodDays)],["Ugljeni hidrati",c,C.tea,avg(R.c,R.foodDays)],["Masti",f,C.cor,avg(R.f,R.foodDays)]];
+    var cx=90,cy=90,r=70,rw=24,a0=-Math.PI/2,h='<svg viewBox="0 0 180 180" class="donut" role="img" aria-label="Udio makronutrijenata u kalorijama">';
+    seg.forEach(function(s){var a1=a0+s[1]/tot*Math.PI*2-0.03,lg=(a1-a0)>Math.PI?1:0;
+      h+='<path d="M'+(cx+r*Math.cos(a0)).toFixed(2)+' '+(cy+r*Math.sin(a0)).toFixed(2)+'A'+r+' '+r+' 0 '+lg+' 1 '+(cx+r*Math.cos(a1)).toFixed(2)+' '+(cy+r*Math.sin(a1)).toFixed(2)+'" fill="none" stroke="'+s[2]+'" stroke-width="'+rw+'"/>';a0=a1+0.03;});
+    h+='<text x="90" y="86" text-anchor="middle" class="dn">'+n0(avg(R.k,R.foodDays))+'</text><text x="90" y="104" text-anchor="middle" class="ax">kcal / dan</text></svg>';
+    var leg='<ul class="mac">'+seg.map(function(s){return '<li><i style="background:'+s[2]+'"></i><span>'+s[0]+'</span><b>'+Math.round(s[1]/tot*100)+'%</b><em>'+n0(s[3])+' g</em></li>';}).join("")+'</ul>';
+    return '<div class="donutWrap">'+h+leg+'</div>';
+  }
+  function weekdaySvg(R){
+    var sum=[0,0,0,0,0,0,0],cnt=[0,0,0,0,0,0,0];
+    for(var s=R.start;s<=R.end;s=shift(s,1)){var d=state.days[s];if(d&&d.foods&&d.foods.length){var k=(parse(s).getDay()+6)%7;sum[k]+=totals(s).k;cnt[k]++;}}
+    var v=sum.map(function(x,i){return cnt[i]?x/cnt[i]:0;});if(!v.some(Boolean))return '';
+    var W=330,H=170,P={l:8,r:8,t:22,b:22},bw=(W-P.l-P.r)/7,mx=Math.max(R.goalK*1.15,Math.max.apply(null,v));
+    var h=svgOpen(W,H,"Prosječne kalorije po danu u sedmici"),names=["pon","uto","sri","čet","pet","sub","ned"];
+    var gy=P.t+(1-R.goalK/mx)*(H-P.t-P.b);
+    v.forEach(function(x,i){var bh=x/mx*(H-P.t-P.b),xx=P.l+i*bw+bw*0.18,w=bw*0.64,y=H-P.b-bh;
+      if(x)h+='<rect x="'+xx.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+w.toFixed(1)+'" height="'+bh.toFixed(1)+'" rx="4" fill="'+(i>=5?C.pur:C.blu)+'"/><text x="'+(xx+w/2).toFixed(1)+'" y="'+(y-5).toFixed(1)+'" text-anchor="middle" class="lb">'+n0(x)+'</text>';
+      h+='<text x="'+(xx+w/2).toFixed(1)+'" y="'+(H-6)+'" text-anchor="middle" class="ax">'+names[i]+'</text>';});
+    h+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+gy.toFixed(1)+'" y2="'+gy.toFixed(1)+'" stroke="'+C.ink+'" stroke-width="1" stroke-dasharray="4 3"/>';
+    return h+'</svg>';
+  }
+  function stepsSvg(R){
+    var L=dateList(R),v=L.map(function(s){var d=state.days[s];return d&&d.steps?+d.steps:0;});
+    if(!v.some(Boolean))return '<p class="empty">Nema upisanih koraka u ovom periodu.</p>';
+    var goal=8000,W=680,H=180,P={l:44,r:12,t:12,b:24},n=L.length,sc=nice(0,Math.max(goal*1.2,Math.max.apply(null,v)),4);
+    var bw=(W-P.l-P.r)/n;function X(i){return P.l+bw*(i+0.5);}function Y(x){return P.t+(sc.hi-x)/(sc.hi-sc.lo)*(H-P.t-P.b);}
+    var h=svgOpen(W,H,"Koraci po danu")+yAxis(W,H,P,sc,Y,function(x){return x>=1000?(x/1000)+"k":n0(x);})+xDates(L,X,H,P);
+    v.forEach(function(x,i){if(!x)return;var y=Y(x),w=Math.max(1.5,bw-2);h+='<rect x="'+(X(i)-w/2).toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+w.toFixed(1)+'" height="'+(H-P.b-y).toFixed(1)+'" rx="'+Math.min(3,w/2)+'" fill="'+(x>=goal?C.nav:C.blu)+'" fill-opacity="'+(x>=goal?1:.55)+'"/>';});
+    h+='<line x1="'+P.l+'" x2="'+(W-P.r)+'" y1="'+Y(goal).toFixed(1)+'" y2="'+Y(goal).toFixed(1)+'" stroke="'+C.ink+'" stroke-width="1.2" stroke-dasharray="5 4"/>';
+    return h+'</svg><div class="lg"><span><i style="background:'+C.nav+'"></i>8.000+ koraka</span><span><i style="background:'+C.blu+';opacity:.55"></i>ispod 8.000</span></div>';
+  }
+  function heatSvg(R){
+    var s0=mondayOf(R.start),cells=[],mxv=0;
+    for(var s=s0;s<=R.end;s=shift(s,1)){var d=state.days[s],m=0;if(d&&d.trainings)d.trainings.forEach(function(x){m+=x.min||0;});var inR=s>=R.start;cells.push([s,m,inR,d&&d.foods&&d.foods.length]);if(m>mxv)mxv=m;}
+    var weeks=Math.ceil(cells.length/7),cs=14,gap=3,W=Math.max(200,30+weeks*(cs+gap)),H=7*(cs+gap)+20,ramp=["#e6f6f4","#a8e2db","#5cc8bc","#16b3a3","#0d7f74"];
+    var h='<svg viewBox="0 0 '+W+' '+H+'" class="heat" style="max-width:'+Math.min(680,W*1.6)+'px" role="img" aria-label="Kalendar treninga">',dn=["P","U","S","Č","P","S","N"];
+    dn.forEach(function(t,i){h+='<text x="0" y="'+(i*(cs+gap)+cs-3)+'" class="ax">'+t+'</text>';});
+    cells.forEach(function(c,k){var col=Math.floor(k/7),row=k%7,x=22+col*(cs+gap),y=row*(cs+gap);var lvl=c[1]?Math.min(4,1+Math.floor(c[1]/Math.max(1,mxv)*3.99)):0;
+      h+='<rect x="'+x+'" y="'+y+'" width="'+cs+'" height="'+cs+'" rx="3" fill="'+(c[2]?(c[1]?ramp[lvl]:"#f1f5f8"):"#fff")+'" stroke="'+(c[3]&&c[2]?"#c9d8e0":"none")+'" stroke-width="'+(c[3]?1:0)+'"><title>'+c[0]+': '+c[1]+' min</title></rect>';
+      if(row===0&&(col%4===0))h+='<text x="'+x+'" y="'+(H-4)+'" class="ax">'+fmtShort(c[0])+'</text>';});
+    return h+'</svg><div class="lg"><span>manje</span>'+ramp.map(function(c){return '<i style="background:'+c+'"></i>';}).join("")+'<span>više minuta treninga</span><span><i style="background:#fff;border:1px solid #c9d8e0"></i>dan sa upisanom hranom</span></div>';
+  }
+  function typeBars(R){
+    var ks=Object.keys(R.byType).sort(function(a,b){return R.byType[b].min-R.byType[a].min;});if(!ks.length)return '<p class="empty">Nema upisanih treninga u ovom periodu.</p>';
+    var mx=R.byType[ks[0]].min||1;
+    return '<div class="hb">'+ks.map(function(k){var o=R.byType[k];return '<div class="hbr"><span class="hbl">'+esc(k)+'</span><span class="hbt"><i style="width:'+(o.min/mx*100).toFixed(1)+'%"></i></span><span class="hbv">'+o.n+'× · '+n0(o.min)+' min</span></div>';}).join("")+'</div>';
+  }
+  function insights(R){
+    var out=[],S=R.S;
+    if(R.foodDays>=4){var we=[0,0],wd=[0,0];for(var s=R.start;s<=R.end;s=shift(s,1)){var d=state.days[s];if(d&&d.foods&&d.foods.length){var k=parse(s).getDay(),t=totals(s).k;if(k===0||k===6){we[0]+=t;we[1]++;}else{wd[0]+=t;wd[1]++;}}}
+      if(we[1]>=2&&wd[1]>=2){var df=(we[0]/we[1])/(wd[0]/wd[1])-1;if(Math.abs(df)>=0.08)out.push(["📅",'Vikendom unosiš <b>'+Math.round(Math.abs(df)*100)+'% '+(df>0?'više':'manje')+'</b> kalorija nego radnim danima ('+n0(we[0]/we[1])+' prema '+n0(wd[0]/wd[1])+' kcal).']);}}
+    if(R.foodDays){var pd=0;for(var s2=R.start;s2<=R.end;s2=shift(s2,1)){var dq=state.days[s2];if(dq&&dq.foods&&dq.foods.length&&totals(s2).p>=R.goalP*0.9)pd++;}
+      out.push(["🥩",'Proteini su bili blizu cilja ('+n0(R.goalP)+' g) u <b>'+pd+' od '+R.foodDays+'</b> dana. Prosjek: '+n0(avg(R.p,R.foodDays))+' g.']);
+      out.push(["🎯",'Kalorije u okviru cilja: <b>'+Math.round(R.inGoal/R.foodDays*100)+'%</b> dana sa unosom.']);}
+    if(R.trend!=null){var need=R.cur!=null&&R.goalW?R.cur-R.goalW:0;out.push(["📉",R.trend<0?'Težina pada prosječno <b>'+fmt1(-R.trend)+' kg sedmično</b>'+(R.eta?'. Ovim tempom cilj stižeš oko <b>'+d2(R.eta)+'</b>.':'.'):'Težina u ovom periodu ne pada (trend +'+fmt1(R.trend)+' kg/sed.). Pogledaj kalorije i vikende.']);}
+    if(R.alc){var ak=0;R.rows.forEach(function(r){r.foods.forEach(function(x){if(/(^|[^a-zčćžšđ])(piv[oa]|vin[oa]|rakij|alkohol|viski|koktel|beer|spritz)/i.test(x.name))ak+=x.kcal||0;});});out.push(["🍺",'Alkohol upisan <b>'+R.alc+'×</b> ('+fmt1(R.alc/(R.days/7))+'× sedmično), ukupno oko <b>'+n0(ak)+' kcal</b>.']);}
+    if(R.stepDays)out.push(["👟",'Prosječno <b>'+n0(avg(R.steps,R.stepDays))+'</b> koraka dnevno'+(avg(R.steps,R.stepDays)>=8000?', iznad 8.000.':'. Cilj od 8.000 dnevno je dobar sljedeći korak.')]);
+    var best=0,cur=0;for(var s3=R.start;s3<=R.end;s3=shift(s3,1)){var d3=state.days[s3];if(d3&&d3.foods&&d3.foods.length){cur++;if(cur>best)best=cur;}else cur=0;}
+    if(best>=3)out.push(["🔥",'Najduži niz dana sa upisanom ishranom: <b>'+best+' dana</b> zaredom.']);
+    if(R.weekList.length>=2){var bw=R.weekList.filter(function(w){return w.fd>=3;}).sort(function(a,b){return a.k/a.fd-b.k/b.fd;})[0];if(bw)out.push(["🏆",'Najdisciplinovanija sedmica: od <b>'+fmtShort(bw.s)+'</b>, prosječno '+n0(bw.k/bw.fd)+' kcal dnevno.']);}
+    return out;
+  }
+  var PRO_CSS='.f90r{font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#0b2540;max-width:760px;margin:0 auto;padding:0 18px 24px;line-height:1.42;font-size:13px;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+    '.f90r *{box-sizing:border-box}.f90r .hero{background:linear-gradient(135deg,#0f4c81 0%,#1c6aa8 55%,#16b3a3 100%);color:#fff;border-radius:18px;padding:22px 22px 18px;margin:18px 0 18px}'+
+    '.f90r .hero h1{font-size:24px;margin:0;letter-spacing:-.01em;font-weight:800}.f90r .hero .meta{opacity:.85;font-size:12px;margin-top:4px}'+
+    '.f90r .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}.f90r .kpi{background:rgba(255,255,255,.14);border-radius:12px;padding:10px 12px}.f90r .kpi b{display:block;font-size:20px;font-weight:800;letter-spacing:-.01em}.f90r .kpi span{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;opacity:.85}.f90r .kpi em{display:block;font-style:normal;font-size:11px;opacity:.85}'+
+    '.f90r h2{font-size:16px;margin:24px 0 10px;display:flex;align-items:center;gap:8px;break-after:avoid}.f90r h2:before{content:"";width:6px;height:18px;border-radius:3px;background:#16b3a3}'+
+    '.f90r .card{border:1px solid #e3ecf1;border-radius:14px;padding:14px;margin-bottom:12px;break-inside:avoid;background:#fff}.f90r .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.f90r .card h3{margin:0 0 8px;font-size:13px;color:#0b2540}.f90r .card .cap{color:#5b7083;font-size:11.5px;margin:6px 0 0}'+
+    '.f90r .ch{width:100%;height:auto;display:block}.f90r .ax{font-size:10px;fill:#5b7083}.f90r .lb{font-size:10.5px;fill:#0b2540}.f90r .lb.b{font-weight:700}.f90r .dn{font-size:22px;font-weight:800;fill:#0b2540}'+
+    '.f90r .lg{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;font-size:11px;color:#5b7083;align-items:center}.f90r .lg span{display:inline-flex;align-items:center;gap:5px}.f90r .lg i{display:inline-block;width:10px;height:10px;border-radius:3px}.f90r .lg i.ln{height:3px;width:14px;border-radius:2px}.f90r .lg i.dash{width:14px;height:0;border-top:2px dashed;border-radius:0}'+
+    '.f90r .prog{position:relative;height:14px;background:#eef5f8;border-radius:8px;margin:26px 0 22px}.f90r .prog i{position:absolute;left:0;top:0;bottom:0;border-radius:8px;background:linear-gradient(90deg,#2f6fb0,#16b3a3)}.f90r .prog .mk{position:absolute;top:-20px;transform:translateX(-50%);font-size:10.5px;color:#5b7083;white-space:nowrap}.f90r .prog .mk.e{transform:translateX(-100%)}.f90r .prog .mk.s{transform:none}.f90r .prog .mk b{color:#0b2540}'+
+    '.f90r .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.f90r .st{background:#f4f8fa;border-radius:10px;padding:8px 10px}.f90r .st span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#5b7083;font-weight:700}.f90r .st b{font-size:16px}.f90r .st em{display:block;font-style:normal;font-size:11px;color:#5b7083}'+
+    '.f90r .donutWrap{display:flex;align-items:center;gap:14px}.f90r .donut{width:150px;height:150px;flex:none}.f90r .mac{list-style:none;padding:0;margin:0;flex:1}.f90r .mac li{display:grid;grid-template-columns:12px 1fr auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #eef3f6}.f90r .mac i{width:12px;height:12px;border-radius:3px}.f90r .mac em{font-style:normal;color:#5b7083;font-size:11.5px;min-width:46px;text-align:right}'+
+    '.f90r .ins{list-style:none;margin:0;padding:0;display:grid;gap:8px}.f90r .ins li{display:grid;grid-template-columns:26px 1fr;gap:8px;background:#f4f8fa;border-radius:10px;padding:9px 10px}.f90r .ins .ic{font-size:16px;line-height:1.2}'+
+    '.f90r .hb{display:grid;gap:8px}.f90r .hbr{display:grid;grid-template-columns:80px 1fr 96px;gap:10px;align-items:center}.f90r .hbt{height:12px;background:#eef5f8;border-radius:6px;overflow:hidden}.f90r .hbt i{display:block;height:100%;background:#2f6fb0;border-radius:6px}.f90r .hbv{text-align:right;color:#5b7083;font-variant-numeric:tabular-nums}'+
+    '.f90r table{width:100%;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}.f90r th{font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:#5b7083;text-align:right;padding:6px;border-bottom:2px solid #e3ecf1}.f90r td{padding:5px 6px;border-bottom:1px solid #eef3f6;text-align:right;vertical-align:top}.f90r th:first-child,.f90r td:first-child{text-align:left}.f90r td.l,.f90r th.l{text-align:left}.f90r tr:nth-child(even) td{background:#fafcfd}.f90r td.over{color:#c2410c;font-weight:700}.f90r td .sm{color:#5b7083;font-size:10.5px}'+
+    '.f90r .bar{display:inline-block;height:6px;border-radius:3px;background:#16b3a3;vertical-align:middle;margin-right:6px}.f90r .empty{color:#5b7083;font-style:italic;margin:4px 0}.f90r .heat{width:100%;height:auto;display:block}'+
+    '.f90r .foot{margin-top:22px;padding-top:10px;border-top:1px solid #e3ecf1;font-size:10.5px;color:#5b7083;display:flex;justify-content:space-between;gap:10px}.f90r .pb{break-before:page}'+
+    '@media (max-width:560px){.f90r .kpis,.f90r .stats{grid-template-columns:repeat(2,1fr)}.f90r .two{grid-template-columns:1fr}.f90r .hbr{grid-template-columns:90px 1fr 90px}}';
+  function proBody(R){
+    var wk=R.days/7,lost=R.cur!=null?R.startW-R.cur:null,need=R.startW-R.goalW,pct=lost!=null&&need>0?Math.max(0,Math.min(100,lost/need*100)):0,kg=R.netDays?R.net/7700:0;
+    var h='<div class="f90r"><div class="hero"><h1>Forma 90 · lični izvještaj</h1><div class="meta">'+periodLabel(R)+(profileLine(R)?' · '+profileLine(R):'')+' · napravljeno '+new Date().toLocaleDateString("sr-Latn-ME")+'</div>'+
+      '<div class="kpis"><div class="kpi"><span>Skinuto ukupno</span><b>'+(lost!=null?(lost>=0?"−":"+")+fmt1(Math.abs(lost))+" kg":"–")+'</b><em>'+(need>0?Math.round(pct)+"% puta do cilja":"")+'</em></div>'+
+      '<div class="kpi"><span>Trend</span><b>'+(R.trend!=null?(R.trend<=0?"−":"+")+fmt1(Math.abs(R.trend))+" kg":"–")+'</b><em>po sedmici</em></div>'+
+      '<div class="kpi"><span>Prosjek kalorija</span><b>'+(R.foodDays?n0(avg(R.k,R.foodDays)):"–")+'</b><em>cilj '+n0(R.goalK)+' kcal</em></div>'+
+      '<div class="kpi"><span>Treninzi</span><b>'+fmt1(R.tr/wk)+'</b><em>sedmično · '+n0(R.trMin/wk)+' min</em></div></div></div>';
+    // napredak
+    h+='<h2>Napredak ka cilju</h2><div class="card">';
+    if(need>0&&R.cur!=null){h+='<div class="prog"><i style="width:'+pct.toFixed(1)+'%"></i><span class="mk s" style="left:0">start <b>'+fmt1(R.startW)+'</b></span><span class="mk" style="left:'+Math.min(88,Math.max(12,pct)).toFixed(1)+'%">sada <b>'+fmt1(R.cur)+' kg</b></span><span class="mk e" style="left:100%">cilj <b>'+fmt1(R.goalW)+'</b></span></div>';}
+    h+='<div class="stats">'+st2("Sada",R.cur!=null?fmt1(R.cur)+" kg":"–",R.bmi?"BMI "+fmt1(R.bmi):"")+st2("Do cilja",R.cur!=null&&R.goalW?fmt1(Math.max(0,R.cur-R.goalW))+" kg":"–",R.eta?"≈ "+d2(R.eta):"")+
+      st2("Bilans perioda",R.netDays?(kg<0?"−":"+")+fmt1(Math.abs(kg))+" kg":"–",R.netDays?(R.net<0?"deficit ":"suficit ")+n0(Math.abs(R.net))+" kcal":"")+st2("Dana sa unosom",R.foodDays+" / "+R.days,R.foodDays?Math.round(R.foodDays/R.days*100)+"% perioda":"")+'</div>';
+    h+='<h3 style="margin-top:14px">Težina kroz period</h3>'+weightSvg(R)+'</div>';
+    // zapažanja
+    var ins=insights(R);if(ins.length)h+='<h2>Zapažanja</h2><div class="card"><ul class="ins">'+ins.map(function(x){return '<li><span class="ic">'+x[0]+'</span><span>'+x[1]+'</span></li>';}).join("")+'</ul></div>';
+    // ishrana
+    h+='<h2>Ishrana</h2><div class="card"><h3>Kalorije po danu</h3>'+kcalSvg(R)+'</div>';
+    h+='<div class="two"><div class="card"><h3>Raspodjela makronutrijenata</h3>'+(donutSvg(R)||'<p class="empty">Nema podataka.</p>')+'<p class="cap">Udio u kalorijama; prosjek po danu sa unosom.</p></div>'+
+      '<div class="card"><h3>Prosjek kalorija po danu u sedmici</h3>'+(weekdaySvg(R)||'<p class="empty">Nema podataka.</p>')+'<p class="cap">Ljubičasto je vikend; isprekidana linija je cilj.</p></div></div>';
+    h+='<div class="card"><div class="stats">'+st2("Proteini / dan",R.foodDays?n0(avg(R.p,R.foodDays))+" g":"–","cilj "+n0(R.goalP)+" g")+st2("UH / dan",R.foodDays?n0(avg(R.c,R.foodDays))+" g":"–")+st2("Masti / dan",R.foodDays?n0(avg(R.f,R.foodDays))+" g":"–")+st2("Voda / dan",R.waterDays?fmt1(avg(R.water,R.waterDays)*0.25)+" l":"–",R.waterDays?R.waterDays+" dana upisano":"")+'</div></div>';
+    if(R.top.length){var tk=R.k||1;h+='<div class="card"><h3>Najčešće jedeno</h3><table><thead><tr><th class="l">Jelo</th><th>Puta</th><th>Prosj. kcal</th><th class="l">Udio u ukupnim kcal</th></tr></thead><tbody>'+
+      R.top.map(function(x){var sh=x[2]/tk*100;return '<tr><td>'+esc(x[0])+'</td><td>'+x[1]+'×</td><td>'+n0(x[2]/x[1])+'</td><td class="l"><span class="bar" style="width:'+Math.max(2,sh*2.2).toFixed(0)+'px"></span>'+fmt1(sh)+'%</td></tr>';}).join("")+'</tbody></table></div>';}
+    // aktivnost
+    h+='<h2 class="pb">Aktivnost</h2><div class="card"><div class="stats">'+st2("Treninga",String(R.tr),fmt1(R.tr/wk)+" sedmično")+st2("Minuta",n0(R.trMin),n0(R.trMin/wk)+" sedmično")+st2("Potrošeno",n0(R.trK)+" kcal","na treninzima")+st2("Koraci / dan",R.stepDays?n0(avg(R.steps,R.stepDays)):"–",R.stepDays?R.stepDays+" dana upisano":"")+'</div></div>';
+    h+='<div class="card"><h3>Koraci po danu</h3>'+stepsSvg(R)+'</div>';
+    h+='<div class="two"><div class="card"><h3>Kalendar treninga</h3>'+heatSvg(R)+'</div><div class="card"><h3>Treninzi po vrsti</h3>'+typeBars(R)+'</div></div>';
+    // sedmice
+    if(R.weekList.length){h+='<h2>Sedmični pregled</h2><div class="card"><table><thead><tr><th class="l">Sedmica od</th><th>Dana</th><th>kcal</th><th>Proteini</th><th>Treninzi</th><th>Koraci</th><th>Težina</th></tr></thead><tbody>'+
+      R.weekList.map(function(W){var wa=W.w.length?W.w.reduce(function(a,b){return a+b;},0)/W.w.length:null,kk=W.fd?W.k/W.fd:0;return '<tr><td>'+d2(W.s)+'</td><td>'+W.fd+'</td><td class="'+(kk>R.goalK+100?'over':'')+'">'+(W.fd?n0(kk):"–")+'</td><td>'+(W.fd?n0(W.p/W.fd)+" g":"–")+'</td><td>'+(W.tr?W.tr+' <span class="sm">('+W.min+' min)</span>':"–")+'</td><td>'+(W.sd?n0(W.st/W.sd):"–")+'</td><td>'+(wa!=null?fmt1(wa):"–")+'</td></tr>';}).join("")+'</tbody></table><p class="cap">Prosjeci po danu sa unosom. Crveno je sedmica iznad cilja kalorija.</p></div>';}
+    // dan po dan
+    h+='<h2 class="pb">Dnevnik, dan po dan</h2><div class="card"><table><thead><tr><th class="l">Dan</th><th>kcal</th><th>P g</th><th>Koraci</th><th>kg</th><th class="l">Hrana i treninzi</th></tr></thead><tbody>';
+    if(!R.rows.length)h+='<tr><td colspan="6" class="l">U ovom periodu nema upisa.</td></tr>';
+    R.rows.forEach(function(r){var dd=parse(r.s);var desc=r.foods.map(function(x){return esc(String(x.name).replace(/^[^:]{1,20}:\s*/,""))+' <span class="sm">'+n0(x.kcal)+'</span>';}).join(", ");
+      var trs=r.tr.map(function(x){return '<b>'+esc(trLine(x))+'</b>';}).join("; ");
+      h+='<tr><td>'+DAYN[dd.getDay()]+' '+dd.getDate()+'.'+(dd.getMonth()+1)+'.</td><td class="'+(r.foods.length&&r.t.k>R.goalK+100?'over':'')+'">'+(r.foods.length?n0(r.t.k):"–")+'</td><td>'+(r.foods.length?n0(r.t.p):"–")+'</td><td>'+(r.steps?n0(r.steps):"–")+'</td><td>'+(r.weight?fmt1(r.weight):"–")+'</td><td class="l" style="max-width:330px">'+desc+(trs?(desc?'<br>':'')+trs:'')+'</td></tr>';});
+    h+='</tbody></table></div>';
+    h+='<div class="foot"><span>Forma 90 · '+periodLabel(R)+'</span><span>Procjene su orijentacione i ne zamjenjuju savjet ljekara ili nutricioniste.</span></div></div>';
+    return h;
+    function st2(l,v,sub){return '<div class="st"><span>'+l+'</span><b>'+v+'</b>'+(sub?'<em>'+sub+'</em>':'')+'</div>';}
+  }
   function periodLabel(R){return d2(R.start)+" – "+d2(R.end)+" · "+R.days+" dana";}
   function profileLine(R){var P=R.P,a=[];if(P.sex)a.push(P.sex==="z"?"žena":"muškarac");if(P.age)a.push(P.age+" god.");if(P.height||R.S.height)a.push((P.height||R.S.height)+" cm");return a.join(" · ");}
   var DOC_CSS='body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#0b2540;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.4}h1{font-size:22px;margin:0 0 4px}h3{margin:22px 0 8px;font-size:16px;break-after:avoid}'+
@@ -1227,7 +1400,7 @@ function renderBalance(intake){
     '.repDay{border-top:1px solid #dbe6ec;padding:8px 0;break-inside:avoid}.repFoods{margin:4px 0 0;padding-left:18px;font-size:13.5px}.repTr li{color:#1e5aa8}.foot{margin-top:24px;font-size:11px;color:#5b7083}';
   function docBody(R){return '<h1>Forma 90 – lični izvještaj</h1><div class="sub">'+periodLabel(R)+(profileLine(R)?' · '+profileLine(R):'')+' · napravljeno '+new Date().toLocaleDateString("sr-Latn-ME")+'</div>'+html(R,true)+
     '<p class="foot">Procjene kalorija i potrošnje su orijentacione i ne zamjenjuju savjet ljekara ili nutricioniste.</p>';}
-  function fileHtml(R){return '<!doctype html><html lang="sr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forma 90 izvještaj '+R.end+'</title><style>'+DOC_CSS+'@media print{body{margin:0;max-width:none}}</style></head><body>'+docBody(R)+'</body></html>';}
+  function fileHtml(R){return '<!doctype html><html lang="sr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forma 90 izvještaj '+R.end+'</title><style>@page{size:A4;margin:12mm}body{margin:0;background:#fff}'+PRO_CSS+'</style></head><body>'+proBody(R)+'</body></html>';}
   function text(R){
     var L=[],wk=R.days/7;
     L.push("FORMA 90 – LIČNI IZVJEŠTAJ ("+periodLabel(R)+")");
@@ -1249,7 +1422,7 @@ function renderBalance(intake){
     var R=build();
     if(window.Android&&window.Android.printHtml){window.Android.printHtml("Forma90-izvjestaj-"+R.end,fileHtml(R));stEl.textContent="Izaberi „Sačuvaj kao PDF” kao štampač.";return;}
     var pa=document.getElementById("printArea");if(!pa){pa=document.createElement("div");pa.id="printArea";document.body.appendChild(pa);}
-    pa.innerHTML='<style>'+DOC_CSS.replace(/(^|\})\s*body\{/,'$1#printArea{')+'</style>'+docBody(R);
+    pa.innerHTML='<style>@page{size:A4;margin:12mm}'+PRO_CSS+'</style>'+proBody(R);
     document.body.classList.add("printing");
     var done=function(){document.body.classList.remove("printing");pa.innerHTML="";window.removeEventListener("afterprint",done);};
     window.addEventListener("afterprint",done);
@@ -1398,7 +1571,34 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
   var A=window.Android, nativeOk=false;
 
   // --- 1) Android aplikacija: hardverski senzor koraka (radi i kad je aplikacija zatvorena) ---
+  function pollJson(){
+    var j;try{j=JSON.parse(A.stepsJson());}catch(e){return false;}
+    if(!j.sensor)return false;
+    nativeOk=true;btn.hidden=true;
+    if(!j.perm){live.hidden=true;info.innerHTML='Za brojanje koraka (i kad je aplikacija zatvorena) dozvoli <b>Fizička aktivnost</b>.';btn.hidden=false;btn.textContent="Dozvoli brojanje koraka";btn.onclick=function(){try{A.askStepPermission();}catch(e){}};return true;}
+    var days=j.days||{},changed=false,t=todayStr();
+    Object.keys(days).forEach(function(dt){
+      var v=+days[dt]||0;if(!(v>0))return;
+      var d=day(dt),old=+d.steps||0,nv=dt===j.since?Math.max(old,v):v;   // prvi dan: ne briši ono što je već upisano
+      if(nv!==old){d.steps=nv;saveDay(dt);changed=true;}
+    });
+    if(changed){var st=document.getElementById("steps");if(document.activeElement!==st)st.value=day(cur).steps==null?"":day(cur).steps;renderWeek();renderBalance(totals().k);}
+    var tv=+(day(t).steps||0);
+    live.hidden=false;live.innerHTML='<b>'+n(tv)+'</b><span class="sub">koraka danas · senzor telefona</span>';
+    var at=j.at?new Date(j.at):null,atS=at?(at.getHours()+":"+String(at.getMinutes()).padStart(2,"0")):"–";
+    var h='';
+    if(j.svc)h+='<span class="okDot"></span><b>Broji u pozadini</b> – i kad je aplikacija zatvorena, kao Samsung Health. U obavještenjima stoji „Forma 90 broji korake”.';
+    else if(j.bg===false)h+='<b>Pozadinsko brojanje je isključeno.</b> Koraci se broje samo dok je aplikacija otvorena.';
+    else h+='<span class="warnDot"></span><b>Pozadinsko brojanje nije pokrenuto.</b> Otvori aplikaciju ponovo ili provjeri dozvole i bateriju ispod.';
+    if(j.since===t)h+='<br><span class="sub">Danas se broji od instalacije ove verzije.</span>';
+    info.innerHTML=h;
+    var nb=document.getElementById("nativeBox");nb.hidden=false;
+    document.getElementById("bgToggle").checked=j.bg!==false;
+    document.getElementById("nativeDiag").textContent="APK verzija "+(j.ver||"?")+" · zadnje očitavanje "+atS+" · senzor "+(j.last>=0?Math.round(j.last):"–");
+    return true;
+  }
   function pollNative(){
+    if(A&&A.stepsJson)return pollJson();
     if(!(A&&A.stepCounter))return false;
     var v;try{v=+A.stepCounter();}catch(e){return false;}
     if(v===-1)return false;
@@ -1412,6 +1612,9 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
     return true;
   }
   window.f90Steps=pollNative;
+  (function(){var tg=document.getElementById("bgToggle"),bb=document.getElementById("batteryBtn");
+    if(tg)tg.onchange=function(){try{A.setBackground(tg.checked);}catch(e){}setTimeout(pollNative,800);};
+    if(bb)bb.onclick=function(){try{A.openBatterySettings();}catch(e){}};})();
   if(pollNative()){
     setInterval(function(){if(!document.hidden)pollNative();},4000);
     document.addEventListener("visibilitychange",function(){if(!document.hidden)pollNative();});
@@ -1428,8 +1631,8 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
   var on=false,paused=false,count=0,raw=0,unsaved=0,wake=null,saveT=null;
   var endBtn=document.getElementById("walkEnd"),pocketBtn=document.getElementById("pocketBtn"),pocket=document.getElementById("pocket");
   var g=null,f1=0,f2=0,hp=0,lastT=0,buf=[],nextEval=0,frac=0,okRun=0,pendSteps=0;
-  var O={win:4000,hop:500,minLag:280,maxStep:1100,maxLag:2300,rMin:0.15,rel:0.2,std:0.12,confirm:6,r2:0.6,rS:0.8,half:-0.5,bf:2500};
-  function resetAlg(){g=null;f1=f2=hp=0;buf=[];frac=0;okRun=0;pendSteps=0;syncing=false;}
+  var O={win:4000,hop:500,minLag:280,maxStep:1100,maxLag:2300,rMin:0.15,rel:0.2,std:0.12,confirm:6,r2:0.6,rS:0.8,half:-0.5,pk:-1};
+  var lastCnt=-1e12;function resetAlg(){g=null;f1=f2=hp=0;buf=[];frac=0;okRun=0;pendSteps=0;syncing=false;lastCnt=-1e12;}
   var syncing=false;function setSync(v){if(!on||(v&&okRun>=O.confirm))v=false;if(v!==syncing){syncing=v;show();}}
   function show(){live.hidden=!on&&!count&&!paused;live.innerHTML='<b>'+count+'</b><span class="sub">'+(on?(syncing?'<span class="syncDot"></span>hvatam ritam hoda…':'koraka u ovoj šetnji'):paused?'koraka sačuvano – šetnja je prekinuta':'koraka dodato iz zadnje šetnje')+'</span>';btn.textContent=on?"Završi šetnju":paused?"Nastavi šetnju":"Režim šetnje";btn.classList.toggle("on",on);endBtn.hidden=!paused;pocketBtn.hidden=!on;var pc=document.getElementById("pocketCount");if(pc)pc.textContent=count;if(!on&&!pocket.hidden)pocket.hidden=true;}
   function persist(){lsSet("forma90_walk",on||paused?{on:true,count:count,raw:raw,date:todayStr()}:null);}
@@ -1453,9 +1656,12 @@ var stepT=null;document.getElementById("steps").oninput=function(){var v=this.va
     var den=r[lag-1]-2*r[lag]+r[lag+1],off=den<0?Math.max(-0.5,Math.min(0.5,0.5*(r[lag-1]-r[lag+1])/den)):0;
     var per=(lag+off)*20/(lag>Ls?2:1),steps=O.hop/per;
     okRun++;setSync(true);
-    if(okRun<O.confirm){pendSteps+=steps;return;}
-    if(okRun===O.confirm){frac+=pendSteps+steps+O.bf/per;pendSteps=0;}else frac+=steps;
-    var whole=Math.floor(frac);frac-=whole;if(whole>0)addRaw(whole);
+    if(okRun<O.confirm)return;
+    // ritam potvrđuje hod; broje se stvarni vrhovi (koraci) poslije zadnjeg izbrojanog – nema dobrojavanja kad staneš
+    var minD=Math.max(1,Math.floor(per*0.5/20)),thr=Math.sqrt(r0/N)*O.pk,pk=[];
+    for(i=1;i<N-1;i++){if(x[i]>x[i-1]&&x[i]>=x[i+1]&&x[i]>thr){if(pk.length&&i-pk[pk.length-1]<minD){if(x[i]>x[pk[pk.length-1]])pk[pk.length-1]=i;}else pk.push(i);}}
+    var add=0;for(var q=0;q<pk.length;q++){var tq=t0+pk[q]*20;if(tq>lastCnt+per*0.5){add++;lastCnt=tq;}}
+    if(add>0)addRaw(add);
   }
   function onMotion(e){
     var a=e.accelerationIncludingGravity;if(!a||a.x==null)return;

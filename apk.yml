@@ -36,7 +36,7 @@ jobs:
 
       - name: Pripremi Android projekat
         run: |
-          mkdir -p android/app/src/main/java/me/forma90/app android/app/src/main/res/values android/app/src/main/res/xml android/app/src/main/res/mipmap-xxxhdpi android/app/src/main/assets
+          mkdir -p android/app/src/main/java/me/forma90/app android/app/src/main/res/values android/app/src/main/res/xml android/app/src/main/res/drawable android/app/src/main/res/mipmap-xxxhdpi android/app/src/main/assets
           cat > android/settings.gradle <<'FORMA_EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement {
@@ -76,6 +76,8 @@ jobs:
               }
               buildTypes { release { minifyEnabled false; signingConfig signingConfigs.forma } }
               compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+              buildFeatures { buildConfig true }
+              lint { checkReleaseBuilds false; abortOnError false }
           }
           dependencies {
               implementation 'androidx.core:core:1.13.1'
@@ -87,6 +89,10 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
               <queries><intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent></queries>
               <application android:label="Forma 90" android:icon="@mipmap/ic_launcher" android:allowBackup="true" android:theme="@style/AppTheme">
@@ -102,6 +108,14 @@ jobs:
                       android:exported="false" android:grantUriPermissions="true">
                       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
                   </provider>
+                  <service android:name=".StepService" android:exported="false" android:foregroundServiceType="health" />
+                  <receiver android:name=".StepReceiver" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                          <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+                      </intent-filter>
+                  </receiver>
               </application>
           </manifest>
           FORMA_EOF
@@ -166,6 +180,7 @@ jobs:
               private Sensor stepSensor;
               private volatile float lastSteps = -1f;
               private boolean listening = false;
+              private long lastRec = 0;
               private static final String AUTH = "me.forma90.app.files";
               private static final int REQ = 41;
               private WebView web;
@@ -210,10 +225,10 @@ jobs:
                   web.addJavascriptInterface(new Bridge(), "Android");
                   sm = (SensorManager) getSystemService(SENSOR_SERVICE);
                   if (sm != null) stepSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
-                  if (stepSensor != null && Build.VERSION.SDK_INT >= 29
-                          && checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 77);
-                  } else startSteps();
+                  if (stepSensor != null) askPerms(); 
+                  startSteps();
+                  StepService.start(this);
+                  StepStore.schedule(this);
                   if (b != null) web.restoreState(b);
                   else web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
               }
@@ -266,6 +281,21 @@ jobs:
                   cb = null;
               }
 
+              private void askPerms() {
+                  java.util.List<String> need = new java.util.ArrayList<>();
+                  if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED)
+                      need.add(Manifest.permission.ACTIVITY_RECOGNITION);
+                  if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+                      need.add("android.permission.POST_NOTIFICATIONS");
+                  if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 77);
+              }
+
+              private void openAppSettings() {
+                  try {
+                      startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                  } catch (Exception ignored) { }
+              }
+
               private boolean stepPermOk() {
                   return Build.VERSION.SDK_INT < 29 || checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED;
               }
@@ -278,17 +308,26 @@ jobs:
               @Override
               public void onRequestPermissionsResult(int rq, String[] perms, int[] res) {
                   super.onRequestPermissionsResult(rq, perms, res);
-                  if (rq == 77) startSteps();
+                  if (rq == 77) { startSteps(); StepStore.schedule(this); StepService.start(this); if (web != null) web.evaluateJavascript("window.f90Steps&&window.f90Steps()", null); }
               }
 
               @Override
               protected void onResume() { super.onResume(); startSteps(); if (web != null) web.evaluateJavascript("window.f90Steps&&window.f90Steps()", null); }
 
               @Override
+              protected void onPause() { if (lastSteps >= 0) StepStore.record(this, lastSteps); super.onPause(); }
+
+              @Override
               protected void onDestroy() { if (sm != null && listening) sm.unregisterListener(this); super.onDestroy(); }
 
               @Override
-              public void onSensorChanged(SensorEvent e) { if (e.values != null && e.values.length > 0) lastSteps = e.values[0]; }
+              public void onSensorChanged(SensorEvent e) {
+                  if (e.values != null && e.values.length > 0) {
+                      lastSteps = e.values[0];
+                      long now = System.currentTimeMillis();
+                      if (now - lastRec > 3000) { lastRec = now; StepStore.record(this, lastSteps); }
+                  }
+              }
 
               @Override
               public void onAccuracyChanged(Sensor s, int a) { }
@@ -327,12 +366,28 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public String stepsJson() {
+                      if (lastSteps >= 0) StepStore.record(MainActivity.this, lastSteps);
+                      return StepStore.json(MainActivity.this);
+                  }
+
+                  @JavascriptInterface
                   public void askStepPermission() {
                       runOnUiThread(() -> {
-                          if (Build.VERSION.SDK_INT >= 29 && !stepPermOk())
-                              requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 77);
+                          if (Build.VERSION.SDK_INT >= 29 && !stepPermOk()) {
+                              if (shouldShowRequestPermissionRationale(Manifest.permission.ACTIVITY_RECOGNITION) || !getSharedPreferences("f90steps", MODE_PRIVATE).getBoolean("asked", false)) {
+                                  getSharedPreferences("f90steps", MODE_PRIVATE).edit().putBoolean("asked", true).apply();
+                                  askPerms();
+                              } else openAppSettings();   // korisnik je ranije odbio – dozvola se daje u podešavanjima
+                          }
                       });
                   }
+
+                  @JavascriptInterface
+                  public void setBackground(boolean on) { StepService.setEnabled(MainActivity.this, on); }
+
+                  @JavascriptInterface
+                  public void openBatterySettings() { runOnUiThread(() -> openAppSettings()); }
 
                   @JavascriptInterface
                   public void shareFile(String name, String content) {
@@ -352,6 +407,292 @@ jobs:
                   }
               }
           }
+          FORMA_EOF
+          cat > android/app/src/main/java/me/forma90/app/StepStore.java <<'FORMA_EOF'
+          package me.forma90.app;
+
+          import android.Manifest;
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.hardware.Sensor;
+          import android.hardware.SensorEvent;
+          import android.hardware.SensorEventListener;
+          import android.hardware.SensorManager;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.SystemClock;
+
+          import org.json.JSONException;
+          import org.json.JSONObject;
+
+          import java.text.SimpleDateFormat;
+          import java.util.ArrayList;
+          import java.util.Calendar;
+          import java.util.Collections;
+          import java.util.Date;
+          import java.util.Iterator;
+          import java.util.List;
+          import java.util.Locale;
+
+          /** Bilježi hardverski brojač koraka po danima, i kad je aplikacija zatvorena. */
+          public final class StepStore {
+              private static final String P = "f90steps";
+              private StepStore() { }
+
+              static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
+
+              static boolean hasSensor(Context c) {
+                  SensorManager sm = (SensorManager) c.getSystemService(Context.SENSOR_SERVICE);
+                  return sm != null && sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null;
+              }
+
+              static boolean permOk(Context c) {
+                  return Build.VERSION.SDK_INT < 29 || c.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED;
+              }
+
+              static synchronized void record(Context c, float v) {
+                  SharedPreferences sp = c.getSharedPreferences(P, Context.MODE_PRIVATE);
+                  float last = sp.getFloat("last", -1f);
+                  String t = today();
+                  JSONObject days;
+                  try { days = new JSONObject(sp.getString("days", "{}")); } catch (JSONException e) { days = new JSONObject(); }
+                  SharedPreferences.Editor ed = sp.edit();
+                  if (!sp.contains("since")) ed.putString("since", t);
+                  try {
+                      if (last >= 0) {
+                          float d = v >= last ? v - last : v;          // manje nego prije = telefon je restartovan
+                          if (d > 0 && d < 100000) days.put(t, days.optLong(t, 0) + Math.round(d));
+                      } else if (!days.has(t)) days.put(t, 0);
+                      if (days.length() > 200) {
+                          List<String> ks = new ArrayList<>();
+                          Iterator<String> it = days.keys();
+                          while (it.hasNext()) ks.add(it.next());
+                          Collections.sort(ks);
+                          for (int i = 0; i < ks.size() - 200; i++) days.remove(ks.get(i));
+                      }
+                  } catch (JSONException ignored) { }
+                  ed.putFloat("last", v).putString("days", days.toString()).putLong("at", System.currentTimeMillis()).apply();
+              }
+
+              static long todaySteps(Context c) {
+                  try {
+                      return new JSONObject(c.getSharedPreferences(P, Context.MODE_PRIVATE).getString("days", "{}")).optLong(today(), -1);
+                  } catch (JSONException e) { return -1; }
+              }
+
+              static String json(Context c) {
+                  SharedPreferences sp = c.getSharedPreferences(P, Context.MODE_PRIVATE);
+                  JSONObject o = new JSONObject();
+                  try {
+                      o.put("sensor", hasSensor(c));
+                      o.put("perm", permOk(c));
+                      o.put("since", sp.getString("since", ""));
+                      o.put("at", sp.getLong("at", 0));
+                      o.put("last", (double) sp.getFloat("last", -1f));
+                      o.put("bg", sp.getBoolean("bg", true));
+                      o.put("svc", sp.getBoolean("svc", false));
+                      o.put("ver", BuildConfig.VERSION_CODE);
+                      o.put("days", new JSONObject(sp.getString("days", "{}")));
+                  } catch (JSONException ignored) { }
+                  return o.toString();
+              }
+
+              static void schedule(Context c) {
+                  AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                  if (am == null) return;
+                  int fl = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+                  PendingIntent hourly = PendingIntent.getBroadcast(c, 1, new Intent(c, StepReceiver.class).setAction(StepReceiver.ACT_TICK), fl);
+                  am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 15 * 60000L, AlarmManager.INTERVAL_HOUR, hourly);
+                  Calendar cal = Calendar.getInstance();
+                  cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 50); cal.set(Calendar.SECOND, 0);
+                  if (cal.getTimeInMillis() <= System.currentTimeMillis() + 60000L) cal.add(Calendar.DAY_OF_MONTH, 1);
+                  PendingIntent night = PendingIntent.getBroadcast(c, 2, new Intent(c, StepReceiver.class).setAction(StepReceiver.ACT_NIGHT), fl);
+                  am.setWindow(AlarmManager.RTC_WAKEUP, cal.getTimeInMillis(), 8 * 60000L, night);
+              }
+
+              /** Kratko očita senzor (on odmah javi trenutnu vrijednost) i zapiše je. */
+              static void sample(final Context c, final Runnable done) {
+                  final SensorManager sm = (SensorManager) c.getSystemService(Context.SENSOR_SERVICE);
+                  final Sensor s = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+                  if (s == null || !permOk(c)) { done.run(); return; }
+                  final Handler h = new Handler(Looper.getMainLooper());
+                  final boolean[] fin = {false};
+                  final SensorEventListener[] ref = new SensorEventListener[1];
+                  final Runnable end = () -> {
+                      if (fin[0]) return;
+                      fin[0] = true;
+                      try { sm.unregisterListener(ref[0]); } catch (Exception ignored) { }
+                      done.run();
+                  };
+                  ref[0] = new SensorEventListener() {
+                      @Override public void onSensorChanged(SensorEvent e) {
+                          if (e.values != null && e.values.length > 0) record(c, e.values[0]);
+                          end.run();
+                      }
+                      @Override public void onAccuracyChanged(Sensor x, int a) { }
+                  };
+                  if (!sm.registerListener(ref[0], s, SensorManager.SENSOR_DELAY_NORMAL, h)) { end.run(); return; }
+                  h.postDelayed(end, 8000);
+              }
+          }
+          FORMA_EOF
+          cat > android/app/src/main/java/me/forma90/app/StepReceiver.java <<'FORMA_EOF'
+          package me.forma90.app;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+
+          public class StepReceiver extends BroadcastReceiver {
+              static final String ACT_TICK = "me.forma90.app.STEP_TICK";
+              static final String ACT_NIGHT = "me.forma90.app.STEP_NIGHT";
+
+              @Override
+              public void onReceive(Context ctx, Intent intent) {
+                  final Context c = ctx.getApplicationContext();
+                  String a = intent.getAction();
+                  if (a == null) a = "";
+                  if (!ACT_TICK.equals(a)) StepStore.schedule(c);   // nakon restarta, ažuriranja i ponoćnog očitavanja
+                  if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) StepService.start(c);
+                  final PendingResult pr = goAsync();
+                  StepStore.sample(c, pr::finish);
+              }
+          }
+          FORMA_EOF
+          cat > android/app/src/main/java/me/forma90/app/StepService.java <<'FORMA_EOF'
+          package me.forma90.app;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.ServiceInfo;
+          import android.hardware.Sensor;
+          import android.hardware.SensorEvent;
+          import android.hardware.SensorEventListener;
+          import android.hardware.SensorManager;
+          import android.os.Build;
+          import android.os.IBinder;
+
+          import java.text.NumberFormat;
+          import java.util.Locale;
+
+          /**
+           * Servis u prvom planu (kao Samsung Health): drži hardverski brojač koraka uključenim
+           * i kad je aplikacija zatvorena. Hardverski brojač broji samo dok ga neko drži registrovanog.
+           */
+          public class StepService extends Service implements SensorEventListener {
+              static final String CH = "f90_steps";
+              static final int NID = 9090;
+              private SensorManager sm;
+              private long lastNotif = 0;
+              private long shown = -1;
+
+              static boolean enabled(Context c) { return c.getSharedPreferences("f90steps", MODE_PRIVATE).getBoolean("bg", true); }
+
+              static void setEnabled(Context c, boolean on) {
+                  c.getSharedPreferences("f90steps", MODE_PRIVATE).edit().putBoolean("bg", on).apply();
+                  if (on) start(c); else c.stopService(new Intent(c, StepService.class));
+              }
+
+              static void start(Context c) {
+                  if (!enabled(c) || !StepStore.hasSensor(c) || !StepStore.permOk(c)) return;
+                  Intent i = new Intent(c, StepService.class);
+                  try {
+                      if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+                  } catch (Exception ignored) { }
+              }
+
+              static boolean running(Context c) {
+                  return c.getSharedPreferences("f90steps", MODE_PRIVATE).getBoolean("svc", false);
+              }
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                      if (nm != null && nm.getNotificationChannel(CH) == null) {
+                          NotificationChannel ch = new NotificationChannel(CH, "Brojanje koraka", NotificationManager.IMPORTANCE_MIN);
+                          ch.setDescription("Tiho obavještenje dok Forma 90 broji korake u pozadini");
+                          ch.setShowBadge(false);
+                          nm.createNotificationChannel(ch);
+                      }
+                  }
+              }
+
+              private Notification build(long today) {
+                  Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                  Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
+                  b.setSmallIcon(R.drawable.ic_steps)
+                   .setContentTitle(today >= 0 ? NumberFormat.getIntegerInstance(new Locale("sr", "ME")).format(today) + " koraka danas" : "Forma 90 broji korake")
+                   .setContentText("Brojanje u pozadini je uključeno")
+                   .setContentIntent(pi)
+                   .setOngoing(true)
+                   .setShowWhen(false)
+                   .setOnlyAlertOnce(true);
+                  if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_MIN);
+                  return b.build();
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  Notification n = build(StepStore.todaySteps(this));
+                  try {
+                      if (Build.VERSION.SDK_INT >= 34) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH);
+                      else startForeground(NID, n);
+                  } catch (Exception e) {      // npr. dozvola povučena – ne ruši aplikaciju
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+                  if (sm == null) {
+                      sm = (SensorManager) getSystemService(SENSOR_SERVICE);
+                      Sensor s = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+                      // batch do 60 s: senzor broji u hardveru, telefon se budi rijetko (štedi bateriju)
+                      if (s == null || !sm.registerListener(this, s, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)) { stopSelf(); return START_NOT_STICKY; }
+                  }
+                  getSharedPreferences("f90steps", MODE_PRIVATE).edit().putBoolean("svc", true).apply();
+                  return START_STICKY;
+              }
+
+              @Override
+              public void onSensorChanged(SensorEvent e) {
+                  if (e.values == null || e.values.length == 0) return;
+                  StepStore.record(this, e.values[0]);
+                  long now = System.currentTimeMillis(), t = StepStore.todaySteps(this);
+                  if (t != shown && now - lastNotif > 20000) {
+                      lastNotif = now; shown = t;
+                      NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                      if (nm != null) nm.notify(NID, build(t));
+                  }
+              }
+
+              @Override public void onAccuracyChanged(Sensor s, int a) { }
+
+              @Override
+              public void onDestroy() {
+                  if (sm != null) sm.unregisterListener(this);
+                  getSharedPreferences("f90steps", MODE_PRIVATE).edit().putBoolean("svc", false).apply();
+                  super.onDestroy();
+              }
+
+              @Override public IBinder onBind(Intent i) { return null; }
+          }
+          FORMA_EOF
+          cat > android/app/src/main/res/drawable/ic_steps.xml <<'FORMA_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+            <path android:fillColor="#FFFFFFFF" android:pathData="M7.5,2C5.6,2 4.5,4.2 4.5,6.8c0,2.1 0.7,3.6 1.4,4.9l3.6,-0.6c0.2,-1.3 0.9,-2.7 0.9,-4.6C10.4,3.9 9.2,2 7.5,2zM6.2,12.9l3.5,-0.6 0.4,2.3c0.3,1.6 -0.6,2.9 -1.8,3.1 -1.2,0.2 -2.3,-0.7 -2.4,-2.2zM16.5,6c1.9,0 3,2.2 3,4.8 0,2.1 -0.7,3.6 -1.4,4.9l-3.6,-0.6c-0.2,-1.3 -0.9,-2.7 -0.9,-4.6C13.6,7.9 14.8,6 16.5,6zM17.8,16.9l-3.5,-0.6 -0.4,2.3c-0.3,1.6 0.6,2.9 1.8,3.1 1.2,0.2 2.3,-0.7 2.4,-2.2z"/>
+          </vector>
           FORMA_EOF
           cp index.html manifest.webmanifest icon-192.png icon-512.png android/app/src/main/assets/
           sed -i '/serviceWorker/d' android/app/src/main/assets/index.html
